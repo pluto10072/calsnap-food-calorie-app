@@ -13,6 +13,8 @@ import {
   DEFAULT_PROFILE,
   DEFAULT_SETTINGS,
   MEAL_TYPE_LABELS,
+  ZHIPU_DEFAULT_BASE_URL,
+  ZHIPU_DEFAULT_MODEL,
 } from './nutritionCalc';
 
 const DB_NAME = 'calsnap_db';
@@ -271,9 +273,23 @@ export async function loadInitialData(): Promise<InitialAppData> {
   const sortedWeights = [...weights].sort((a, b) => a.date.localeCompare(b.date));
   const sortedWaters = [...waters].sort((a, b) => a.date.localeCompare(b.date));
 
+  // Normalize/migrate any legacy saved aiConfig (e.g. old 'demo' or other providers) to built-in Zhipu GLM-4V-Flash
+  const preservedZhipuKey =
+    savedAIConfig?.provider === 'zhipu' && savedAIConfig.apiKey?.trim()
+      ? savedAIConfig.apiKey.trim()
+      : DEFAULT_AI_CONFIG.apiKey;
+
+  const normalizedAIConfig: AIConfig = {
+    provider: 'zhipu',
+    apiKey: preservedZhipuKey,
+    baseUrl: ZHIPU_DEFAULT_BASE_URL,
+    model: ZHIPU_DEFAULT_MODEL,
+    proxyUrl: '',
+  };
+
   return {
     profile: { ...DEFAULT_PROFILE, ...(savedProfile ?? {}) },
-    aiConfig: { ...DEFAULT_AI_CONFIG, ...(savedAIConfig ?? {}) },
+    aiConfig: normalizedAIConfig,
     settings: { ...DEFAULT_SETTINGS, ...(savedSettings ?? {}) },
     meals: sortedMeals,
     customFoods,
@@ -296,7 +312,14 @@ export async function saveProfile(profile: UserProfile): Promise<void> {
 }
 
 export async function saveAIConfig(config: AIConfig): Promise<void> {
-  await setKV(KV_KEYS.aiConfig, config);
+  const normalized: AIConfig = {
+    provider: 'zhipu',
+    apiKey: config.apiKey.trim(),
+    baseUrl: ZHIPU_DEFAULT_BASE_URL,
+    model: ZHIPU_DEFAULT_MODEL,
+    proxyUrl: '',
+  };
+  await setKV(KV_KEYS.aiConfig, normalized);
 }
 
 export async function saveSettings(settings: AppSettings): Promise<void> {

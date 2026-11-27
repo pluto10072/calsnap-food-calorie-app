@@ -49,6 +49,7 @@ jobs:
       - name: Install dependencies & sync Capacitor Android
         env:
           CAPACITOR_TELEMETRY: 'off'
+          VITE_ZHIPU_API_KEY: ${{ secrets.VITE_ZHIPU_API_KEY }}
         run: |
           npm ci
           npm run build
@@ -101,6 +102,7 @@ jobs:
       - name: Install dependencies & sync Capacitor iOS (SPM)
         env:
           CAPACITOR_TELEMETRY: 'off'
+          VITE_ZHIPU_API_KEY: ${{ secrets.VITE_ZHIPU_API_KEY }}
         run: |
           npm ci
           npm run build

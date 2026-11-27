@@ -51,13 +51,23 @@ git push -u origin main
 
 ---
 
+## 智谱 AI 拍照识图配置（已内置 `glm-4v-flash`）
+
+应用已直接内置 **智谱 AI `glm-4v-flash`**（国内直连、免费调用），无需切换模型或填写接口地址：
+
+- **推荐方式（应用内填写，安全通用）**：安装好 App 后，打开 **「我的 → 智谱 AI 拍照识图」**，前往 [智谱开放平台](https://open.bigmodel.cn/usercenter/apikeys) 免费创建一个 API Key，粘贴保存即可拍照识图（密钥仅存储在你自己的手机本地）。
+- **可选方式（仅限私有仓库：构建期预置默认 Key）**：如果你在自己的 **私有（Private）GitHub 仓库** 中为自用打包，可在仓库 **Settings → Secrets and variables → Actions** 中新增 Secret `VITE_ZHIPU_API_KEY`，云端编译时会自动将其注入前端构建产物，装好即可免填开箱使用。
+  > ⚠️ **安全警告**：**切勿**在公开仓库（Public Repo）或公开发布的 GitHub Release 安装包中注入个人 `VITE_ZHIPU_API_KEY`！打包进 APK/IPA 的前端环境变量可被他人从安装包静态提取，导致你的个人 API Key 泄露或被盗刷。公开分发时请务必留空该 Secret，由用户在 App 设置页自行填入免费 Key。
+
+---
+
 ## 如何将 APK 安装到安卓手机
 
 1. 将下载好的 **`CalSnap-android.apk`** 通过微信文件传输助手、QQ、AirDrop 替代工具、数据线或网盘传到安卓手机。
 2. 在手机文件管理器中点击 `CalSnap-android.apk`。
 3. 首次安装第三方 APK 时，系统会弹出安全提示，点击 **「设置」→ 开启「允许来自此来源的应用 / 允许安装未知应用」** 后返回继续安装。
-4. 安装完成，回到桌面点击 **「食刻」** 图标即可使用原生相机拍照识别热量！
-   - 提示：由于已在 Capacitor 中开启原生 `CapacitorHttp`，应用内直接调用通义千问、智谱 GLM-4V-Flash、Gemini、自定义 OpenAI 接口或局域网 Ollama 均**不会遇到浏览器 CORS 跨域拦截**。
+4. 安装完成，回到桌面点击 **「食刻」** 图标，在 **「我的 → 智谱 AI 拍照识图」** 粘贴免费智谱 Key 即可使用原生相机拍照识别热量！
+   - 提示：由于已在 Capacitor 中开启原生 `CapacitorHttp`，应用内直连智谱开放平台（`open.bigmodel.cn`）走原生 HTTP 请求，**不会遇到 WebView CORS 跨域拦截**。
 
 ---
 

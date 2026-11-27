@@ -147,11 +147,17 @@ export const DEFAULT_PROFILE: UserProfile = {
   onboarded: false,
 };
 
+export const ZHIPU_DEFAULT_BASE_URL = 'https://open.bigmodel.cn/api/paas/v4';
+export const ZHIPU_DEFAULT_MODEL = 'glm-4v-flash';
+
 export const DEFAULT_AI_CONFIG: AIConfig = {
-  provider: 'demo',
-  apiKey: '',
-  baseUrl: '',
-  model: 'demo-cn-v1',
+  provider: 'zhipu',
+  apiKey: (
+    (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+      ?.VITE_ZHIPU_API_KEY ?? ''
+  ).trim(),
+  baseUrl: ZHIPU_DEFAULT_BASE_URL,
+  model: ZHIPU_DEFAULT_MODEL,
   proxyUrl: '',
 };
 

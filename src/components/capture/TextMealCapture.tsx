@@ -3,7 +3,6 @@ import { Loader2, Sparkles, X } from 'lucide-react';
 import { CHINESE_FOODS } from '../../data/chineseFoods';
 import { useApp } from '../../context/AppContext';
 import { parseMealFromText } from '../../services/aiVision';
-import { AI_PROVIDER_PRESETS } from '../../services/nutritionCalc';
 import type { AIAnalysisResult } from '../../types';
 
 interface TextMealCaptureProps {
@@ -24,9 +23,7 @@ const TextMealCapture: React.FC<TextMealCaptureProps> = ({ onParsed }) => {
   const [isParsing, setIsParsing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const preset = AI_PROVIDER_PRESETS[aiConfig.provider];
-  const usesLocalParser =
-    aiConfig.provider === 'demo' || (preset.requiresApiKey && !aiConfig.apiKey.trim());
+  const hasApiKey = Boolean(aiConfig.apiKey.trim());
 
   const handleAnalyze = async (overrideText?: string) => {
     const query = (overrideText ?? text).trim();
@@ -59,9 +56,9 @@ const TextMealCapture: React.FC<TextMealCaptureProps> = ({ onParsed }) => {
       >
         <Sparkles className="w-3.5 h-3.5 shrink-0 text-[var(--emerald)]" />
         <span>
-          {usesLocalParser
-            ? '内置 140+ 中餐食库极速词法解析（离线免 Key 可用）'
-            : `使用 ${preset.shortName} AI 智能拆分菜品与中式分量`}
+          {hasApiKey
+            ? '使用 智谱 GLM-4V-Flash AI 智能拆分菜品与中式分量'
+            : '内置 144+ 中餐食库本地极速解析（免 Key 离线可用）'}
         </span>
       </div>
 

@@ -90,7 +90,6 @@ const MealReviewEditor: React.FC<MealReviewEditorProps> = ({
   const [aiSummary, setAiSummary] = useState(initialAnalysis.aiSummary);
   const [baseHealthScore, setBaseHealthScore] = useState(initialAnalysis.healthScore);
   const [hasManualEdits, setHasManualEdits] = useState(false);
-  const [isDemoResult, setIsDemoResult] = useState(initialAnalysis.isDemoResult);
   const [providerUsed, setProviderUsed] = useState(initialAnalysis.providerUsed);
   const [mealType, setMealType] = useState<MealType>(() => suggestMealTypeByTime());
 
@@ -194,14 +193,20 @@ const MealReviewEditor: React.FC<MealReviewEditorProps> = ({
         healthScore: displayedHealthScore,
         aiSummary,
         providerUsed,
-        isDemoResult,
+        isDemoResult: false,
       };
-      const effectiveConfig = isDemoResult ? { ...aiConfig, provider: 'demo' as const } : aiConfig;
+      const zhipuConfig = {
+        provider: 'zhipu' as const,
+        apiKey: aiConfig.apiKey.trim(),
+        baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+        model: 'glm-4v-flash',
+        proxyUrl: '',
+      };
       const refined = await refineMealAnalysis(
         currentSnapshot,
         instruction,
         imagePreview,
-        effectiveConfig
+        zhipuConfig
       );
       setTitle(refined.title);
       setItems(refined.items);
@@ -209,7 +214,6 @@ const MealReviewEditor: React.FC<MealReviewEditorProps> = ({
       setBaseHealthScore(refined.healthScore);
       setHasManualEdits(false);
       setProviderUsed(refined.providerUsed);
-      setIsDemoResult(refined.isDemoResult);
       setFixInput('');
       setShowFixBox(false);
       showToast('已按你的说明重新核算热量', 'success');
@@ -246,7 +250,7 @@ const MealReviewEditor: React.FC<MealReviewEditorProps> = ({
         aiSummary: aiSummary.trim() || undefined,
         source,
         providerUsed,
-        isDemoResult,
+        isDemoResult: false,
       };
 
       await addMeal(record);
@@ -274,38 +278,6 @@ const MealReviewEditor: React.FC<MealReviewEditorProps> = ({
   return (
     <div className="flex flex-col h-full">
       <div className="flex-1 overflow-y-auto no-scrollbar px-4 pt-1 pb-6 space-y-4">
-        {/* Demo Result Callout Banner */}
-        {isDemoResult && (
-          <div
-            className="rounded-2xl px-3.5 py-3 flex items-center justify-between gap-2.5"
-            style={{
-              backgroundColor: 'color-mix(in srgb, var(--carbs) 12%, var(--surface))',
-              border: '1px solid color-mix(in srgb, var(--carbs) 30%, var(--border))',
-            }}
-          >
-            <div className="min-w-0">
-              <p className="text-[13px] font-semibold text-[var(--text)] truncate">
-                演示识别 · 支持完整微调
-              </p>
-              <p className="text-[11px] text-[var(--text-secondary)] mt-0.5 truncate">
-                填免费智谱 GLM / Gemini Key 即享真实识图
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onGoSettings}
-              className="press-scale shrink-0 whitespace-nowrap flex items-center gap-0.5 rounded-full px-3 py-1.5 text-[12px] font-semibold"
-              style={{
-                backgroundColor: 'var(--accent)',
-                color: 'var(--accent-fg)',
-              }}
-            >
-              <span>配免费 Key</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-
         {/* Photo Preview + Editable Title + Meal Type */}
         <div className="card-surface rounded-[24px] p-4 space-y-3.5">
           <div className="flex items-center gap-3">
@@ -466,6 +438,26 @@ const MealReviewEditor: React.FC<MealReviewEditorProps> = ({
               className="px-4 pb-4 pt-1 space-y-2.5 animate-fade-in"
               style={{ borderTop: '1px solid var(--border)' }}
             >
+              {!aiConfig.apiKey.trim() && (
+                <div
+                  className="mt-2 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-[12px]"
+                  style={{
+                    backgroundColor: 'color-mix(in srgb, var(--carbs) 12%, transparent)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  <span>需填入免费智谱 Key 才可使用 AI 自然语言修正</span>
+                  <button
+                    type="button"
+                    onClick={onGoSettings}
+                    className="press-scale shrink-0 whitespace-nowrap inline-flex items-center gap-0.5 font-semibold text-[var(--text)]"
+                  >
+                    <span>去填写</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
               <div className="flex items-center gap-2 pt-2">
                 <input
                   type="text"

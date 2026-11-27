@@ -2,19 +2,23 @@ import { CHINESE_FOODS } from '../data/chineseFoods';
 import type {
   AIAnalysisResult,
   AIConfig,
-  AIProviderId,
   CookingOilLevel,
   DishItem,
   FoodDBItem,
 } from '../types';
-import { parseDataUrl } from './imageUtils';
 import {
-  AI_PROVIDER_PRESETS,
   calculateHealthScore,
   dishFromFoodDB,
   recalculateDishItem,
   recalculateMealTotals,
+  ZHIPU_DEFAULT_BASE_URL,
+  ZHIPU_DEFAULT_MODEL,
 } from './nutritionCalc';
+
+const MISSING_KEY_ERROR =
+  '尚未填写智谱免费 API Key，请前往「我的 → 智谱 AI 识图」粘贴后即可拍照识别';
+
+const ZHIPU_ENDPOINT = `${ZHIPU_DEFAULT_BASE_URL.replace(/\/+$/, '')}/chat/completions`;
 
 const VISION_SYSTEM_PROMPT = `你是「食刻 CalSnap」的专业中餐与全球饮食视觉营养师。
 请仔细识别照片中的**所有独立菜品、主食、饮品和配菜**（尤其擅长中餐多人合菜、外卖盒饭、面粉汤锅、轻食沙拉、奶茶咖啡），并估算用户眼前实际食用的分量与营养成分。
@@ -140,14 +144,21 @@ function toSafeOilLevel(value: unknown): CookingOilLevel {
   return 'normal';
 }
 
+function ensureImageDataUrl(input: string): string {
+  const trimmed = input.trim();
+  if (/^data:image\/[a-zA-Z0-9.+-]+;base64,/i.test(trimmed) || /^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  return `data:image/jpeg;base64,${trimmed}`;
+}
+
 /**
- * Extracts a JSON object from messy LLM responses (handles <think> tags,
+ * Extracts a JSON object from LLM responses (handles <think> tags,
  * ```json fences, and leading/trailing prose).
  */
 function extractJsonObject(rawText: string): RawAIResponse {
   const withoutThink = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
 
-  // Try direct parse first
   try {
     const direct = JSON.parse(withoutThink) as unknown;
     if (direct && typeof direct === 'object' && !Array.isArray(direct)) {
@@ -157,7 +168,6 @@ function extractJsonObject(rawText: string): RawAIResponse {
     // Fall through to fence/brace extraction
   }
 
-  // Try extracting fenced json block
   const fenceMatch = /```(?:json)?\s*([\s\S]*?)```/i.exec(withoutThink);
   if (fenceMatch?.[1]) {
     try {
@@ -170,7 +180,6 @@ function extractJsonObject(rawText: string): RawAIResponse {
     }
   }
 
-  // Balanced JSON object scan
   const startIdx = withoutThink.indexOf('{');
   if (startIdx >= 0) {
     let depth = 0;
@@ -204,14 +213,14 @@ function extractJsonObject(rawText: string): RawAIResponse {
               return parsed as RawAIResponse;
             }
           } catch {
-            // Keep scanning in case there's another block
+            // Keep scanning
           }
         }
       }
     }
   }
 
-  throw new Error('AI 返回结果无法解析为结构化营养数据，请重试或切换更稳定的视觉模型');
+  throw new Error('智谱 AI 返回结果无法解析为结构化营养数据，请稍后重试或换一张更清晰的食物照片');
 }
 
 function normalizeRawDish(raw: RawAIDish): DishItem | null {
@@ -231,9 +240,7 @@ function normalizeRawDish(raw: RawAIDish): DishItem | null {
   const rawF = Math.max(0, toSafeNumber(raw.fat, 0));
   const rawFiber = Math.max(0, toSafeNumber(raw.fiber, 0));
 
-  // If AI gave macros but 0 calories, derive calories from macros
-  const effectiveCal =
-    rawCal > 0 ? rawCal : Math.round(rawP * 4 + rawC * 4 + rawF * 9);
+  const effectiveCal = rawCal > 0 ? rawCal : Math.round(rawP * 4 + rawC * 4 + rawF * 9);
 
   // Back-normalize baseMacros against oilLevel so initial display equals AI's estimate
   // while toggling oilLevel afterwards produces smooth deterministic deltas
@@ -290,11 +297,7 @@ function normalizeRawDish(raw: RawAIDish): DishItem | null {
   return recalculateDishItem(dish);
 }
 
-function normalizeAnalysisResult(
-  raw: RawAIResponse,
-  providerUsed: AIProviderId,
-  isDemoResult: boolean
-): AIAnalysisResult {
+function normalizeAnalysisResult(raw: RawAIResponse): AIAnalysisResult {
   const rawItems = Array.isArray(raw.items) ? raw.items : [];
   const items: DishItem[] = [];
 
@@ -346,113 +349,101 @@ function normalizeAnalysisResult(
     items,
     healthScore,
     aiSummary,
-    providerUsed,
-    isDemoResult,
+    providerUsed: 'zhipu',
+    isDemoResult: false,
   };
 }
 
-// ==================== Transport Layer (Direct & Optional CORS Proxy) ====================
+// ==================== Built-in Zhipu GLM-4V-Flash Transport ====================
 
-function resolveBaseUrl(config: AIConfig): string {
-  const raw = (config.baseUrl || AI_PROVIDER_PRESETS[config.provider]?.defaultBaseUrl || '').trim();
-  return raw.replace(/\/+$/, '');
-}
-
-function resolveModel(config: AIConfig): string {
-  return (config.model || AI_PROVIDER_PRESETS[config.provider]?.defaultModel || '').trim();
-}
-
-function formatHttpError(status: number, bodyText: string, provider: AIProviderId): string {
-  const providerName = AI_PROVIDER_PRESETS[provider]?.shortName ?? provider;
+function formatZhipuHttpError(status: number, bodyText: string): string {
   let detail = '';
+  let errorCode = '';
   try {
     const parsed = JSON.parse(bodyText) as {
-      error?: { message?: string };
+      error?: { code?: string | number; message?: string };
       message?: string;
     };
     detail = parsed.error?.message || parsed.message || '';
+    if (parsed.error?.code !== undefined) {
+      errorCode = String(parsed.error.code);
+    }
   } catch {
     detail = bodyText.slice(0, 140);
   }
 
-  if (status === 401 || status === 403) {
-    return `${providerName} 鉴权失败（HTTP ${status}）：请检查 API Key 是否填写正确或已过期。${detail ? `（${detail}）` : ''}`;
+  if (status === 401 || status === 403 || errorCode === '1001' || errorCode === '1002') {
+    return `智谱 API Key 鉴权失败（HTTP ${status}）：请检查在「我的 → 智谱 AI 识图」填写的 API Key 是否完整有效。${detail ? `（${detail}）` : ''}`;
   }
-  if (status === 404) {
-    return `${providerName} 接口或模型不存在（HTTP 404）：请检查 Base URL 和模型名称是否正确。${detail ? `（${detail}）` : ''}`;
+  if (status === 429 || errorCode === '1302' || errorCode === '1303') {
+    return '智谱 GLM-4V-Flash 当前请求过于频繁（HTTP 429），请等待几秒后重试。';
   }
-  if (status === 429) {
-    return `${providerName} 请求频率或免费额度受限（HTTP 429）：请稍后再试或切换其他免费模型。`;
+  if (errorCode === '1113') {
+    return '智谱账户余额或额度状态异常（错误码 1113），请登录智谱开放平台查看账号状态。';
   }
   if (status >= 500) {
-    return `${providerName} 服务暂时繁忙（HTTP ${status}），请稍后重试。`;
+    return `智谱 AI 服务暂时繁忙（HTTP ${status}），请稍后重试。`;
   }
-  return `${providerName} 请求失败（HTTP ${status}）${detail ? `：${detail}` : ''}`;
+  return `智谱 AI 请求失败（HTTP ${status}${errorCode ? ` / ${errorCode}` : ''}）${detail ? `：${detail}` : ''}`;
 }
 
-async function performJsonFetch(
-  targetUrl: string,
-  headers: Record<string, string>,
+async function performZhipuFetch(
+  apiKey: string,
   body: unknown,
-  config: AIConfig,
+  proxyUrl?: string,
   timeoutMs = 45000
 ): Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-  const proxyUrl = config.proxyUrl?.trim();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${apiKey}`,
+  };
+
+  const trimmedProxy = proxyUrl?.trim();
 
   try {
-    let response: Response;
-    if (proxyUrl) {
-      response = await fetch(proxyUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          targetUrl,
+    const response = trimmedProxy
+      ? await fetch(trimmedProxy, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            targetUrl: ZHIPU_ENDPOINT,
+            method: 'POST',
+            headers,
+            body,
+          }),
+          signal: controller.signal,
+        })
+      : await fetch(ZHIPU_ENDPOINT, {
           method: 'POST',
           headers,
-          body,
-        }),
-        signal: controller.signal,
-      });
-    } else {
-      response = await fetch(targetUrl, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
-    }
+          body: JSON.stringify(body),
+          signal: controller.signal,
+        });
 
     const rawText = await response.text();
     if (!response.ok) {
-      throw new Error(formatHttpError(response.status, rawText, config.provider));
+      throw new Error(formatZhipuHttpError(response.status, rawText));
     }
 
     try {
       return JSON.parse(rawText) as unknown;
     } catch {
-      throw new Error('接口返回了非 JSON 响应，请检查接口地址或代理配置是否正确');
+      throw new Error('智谱接口返回了非 JSON 响应，请检查网络连接后重试');
     }
   } catch (err) {
     if (err instanceof Error) {
       if (err.name === 'AbortError') {
-        throw new Error('AI 识别超时（超过 45 秒），请检查网络状况或换一张较小的图片重试');
+        throw new Error('智谱 AI 识别超时，请检查网络连接或换一张清晰度适中的照片重试');
       }
       if (
         err.message.includes('Failed to fetch') ||
         err.message.includes('NetworkError') ||
         err.message.includes('Load failed')
       ) {
-        if (config.provider === 'ollama') {
-          throw new Error(
-            '无法连接本地 Ollama 服务：请确认已启动 Ollama 且配置了环境变量 OLLAMA_ORIGINS="*"，并检查局域网地址是否正确。'
-          );
-        }
-        throw new Error(
-          '网络请求被拦截或连接失败（常见原因：网络不通、或该自定义接口不支持浏览器 CORS 跨域）。建议切换支持直连的智谱 GLM-4V-Flash / Gemini，或在设置中配置代理地址（/api/proxy）。'
-        );
+        throw new Error('无法连接到智谱 AI 服务（open.bigmodel.cn），请检查当前网络连接是否畅通');
       }
       throw err;
     }
@@ -462,161 +453,45 @@ async function performJsonFetch(
   }
 }
 
-async function callProviderLLM(
+/**
+ * Calls built-in Zhipu GLM-4V-Flash.
+ * IMPORTANT: Combines instructions & user text into a single `role: 'user'` message
+ * without `role: 'system'` and without `response_format` for strict Zhipu GLM-4V-Flash
+ * API compatibility (avoids error 1214).
+ */
+async function callZhipuGLM(
   config: AIConfig,
   systemPrompt: string,
   userText: string,
   imageDataUrl?: string,
   timeoutMs = 45000
 ): Promise<string> {
-  const provider = config.provider;
-  const preset = AI_PROVIDER_PRESETS[provider];
-
-  if (preset.requiresApiKey && !config.apiKey.trim()) {
-    throw new Error(`尚未配置 ${preset.shortName} 的 API Key，请先在「我的 → AI 模型设置」中填写`);
+  const apiKey = config.apiKey.trim();
+  if (!apiKey) {
+    throw new Error(MISSING_KEY_ERROR);
   }
 
-  const baseUrl = resolveBaseUrl(config);
-  const model = resolveModel(config);
-
-  if (!baseUrl) {
-    throw new Error('缺少模型接口地址（Base URL），请在 AI 模型设置中补全');
-  }
-  if (!model) {
-    throw new Error('缺少模型名称，请在 AI 模型设置中选择或填写视觉模型');
-  }
-
-  // 1. Google Gemini Native REST API
-  if (provider === 'gemini') {
-    const endpoint = `${baseUrl}/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(config.apiKey.trim())}`;
-    const parts: Array<Record<string, unknown>> = [{ text: userText }];
-    if (imageDataUrl) {
-      const { mimeType, base64 } = parseDataUrl(imageDataUrl);
-      parts.push({
-        inline_data: {
-          mime_type: mimeType,
-          data: base64,
-        },
-      });
-    }
-
-    const payload = {
-      system_instruction: {
-        parts: [{ text: systemPrompt }],
-      },
-      contents: [
-        {
-          role: 'user',
-          parts,
-        },
-      ],
-      generationConfig: {
-        temperature: 0.2,
-        responseMimeType: 'application/json',
-      },
-    };
-
-    const data = (await performJsonFetch(
-      endpoint,
-      { 'Content-Type': 'application/json' },
-      payload,
-      config,
-      timeoutMs
-    )) as {
-      candidates?: Array<{
-        content?: { parts?: Array<{ text?: string }> };
-      }>;
-    };
-
-    const text = data.candidates?.[0]?.content?.parts
-      ?.map((p) => p.text ?? '')
-      .join('\n')
-      .trim();
-
-    if (!text) {
-      throw new Error('Gemini 未返回有效内容，可能触发了安全过滤，请换一张清晰的食物照片重试');
-    }
-    return text;
-  }
-
-  // 2. Local Ollama API (/api/chat)
-  if (provider === 'ollama') {
-    const endpoint = `${baseUrl}/api/chat`;
-    const userMessage: Record<string, unknown> = {
-      role: 'user',
-      content: userText,
-    };
-    if (imageDataUrl) {
-      const { base64 } = parseDataUrl(imageDataUrl);
-      userMessage.images = [base64];
-    }
-
-    const payload = {
-      model,
-      stream: false,
-      format: 'json',
-      messages: [
-        { role: 'system', content: systemPrompt },
-        userMessage,
-      ],
-      options: {
-        temperature: 0.2,
-      },
-    };
-
-    const data = (await performJsonFetch(
-      endpoint,
-      { 'Content-Type': 'application/json' },
-      payload,
-      config,
-      timeoutMs
-    )) as {
-      message?: { content?: string };
-    };
-
-    const text = data.message?.content?.trim();
-    if (!text) {
-      throw new Error('本地 Ollama 模型未返回有效内容，请确认已拉取支持视觉的模型（如 qwen2.5vl）');
-    }
-    return text;
-  }
-
-  // 3. OpenAI-compatible API (Zhipu GLM-4V-Flash, Alibaba Qwen-VL, SiliconFlow, OpenRouter, etc.)
-  const endpoint = baseUrl.endsWith('/chat/completions')
-    ? baseUrl
-    : `${baseUrl}/chat/completions`;
+  const combinedPrompt = `${systemPrompt}\n\n${userText}`;
 
   const userContent: unknown = imageDataUrl
     ? [
-        { type: 'text', text: userText },
-        { type: 'image_url', image_url: { url: imageDataUrl } },
+        { type: 'image_url', image_url: { url: ensureImageDataUrl(imageDataUrl) } },
+        { type: 'text', text: combinedPrompt },
       ]
-    : userText;
+    : combinedPrompt;
 
-  const payload: Record<string, unknown> = {
-    model,
+  const payload = {
+    model: ZHIPU_DEFAULT_MODEL,
     temperature: 0.2,
     messages: [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: userContent },
+      {
+        role: 'user',
+        content: userContent,
+      },
     ],
   };
 
-  // Note: Omit response_format for vision models on Zhipu/Qwen to avoid 400 errors on GLM-4V-Flash
-  if (!imageDataUrl && provider === 'openai_compatible') {
-    payload.response_format = { type: 'json_object' };
-  }
-
-  const data = (await performJsonFetch(
-    endpoint,
-    {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${config.apiKey.trim()}`,
-    },
-    payload,
-    config,
-    timeoutMs
-  )) as {
+  const data = (await performZhipuFetch(apiKey, payload, config.proxyUrl, timeoutMs)) as {
     choices?: Array<{
       message?: {
         content?: string | Array<{ type?: string; text?: string }>;
@@ -636,143 +511,12 @@ async function callProviderLLM(
   }
 
   if (!text) {
-    throw new Error('AI 模型返回内容为空，请重试或检查所选模型是否支持图像识别');
+    throw new Error('智谱 GLM-4V-Flash 返回内容为空，请重新拍摄一张清晰的食物照片重试');
   }
   return text;
 }
 
-// ==================== Realistic Offline Demo Mode ====================
-
-interface DemoPreset {
-  keywords: string[];
-  title: string;
-  dishes: Array<{ foodId: string; grams?: number; label?: string; oilLevel?: CookingOilLevel }>;
-  summary: string;
-}
-
-const DEMO_MEAL_PRESETS: DemoPreset[] = [
-  {
-    keywords: ['宫保', '番茄', '米饭', '盒饭', '工作餐', '中餐', 'lunch', 'rice'],
-    title: '家常两菜一饭',
-    dishes: [
-      { foodId: 'cn_kung_pao_chicken', grams: 150, label: '1小份 (150g)' },
-      { foodId: 'cn_tomato_egg', grams: 130, label: '1小份 (130g)' },
-      { foodId: 'cn_white_rice', grams: 150, label: '1碗 (150g)' },
-    ],
-    summary:
-      '【演示结果】经典中式家常搭配，蛋白质与碳水均衡；若在控脂期可点上方「少油」微调炒菜用油，或把白米饭调为 0.75 倍。在「设置」填入免费智谱 GLM-4V-Flash 或 Gemini Key 即可开启真实拍照识图！',
-  },
-  {
-    keywords: ['面', '拉面', '牛肉面', '黄瓜', 'noodle', 'ramen'],
-    title: '兰州牛肉面配卤蛋黄瓜',
-    dishes: [
-      { foodId: 'cn_lanzhou_noodles', grams: 480, label: '1碗 (480g)' },
-      { foodId: 'cn_tea_egg', grams: 55, label: '1个 (55g)' },
-      { foodId: 'cn_smashed_cucumber', grams: 120, label: '1小盘 (120g)' },
-    ],
-    summary:
-      '【演示结果】加一颗卤蛋和凉拌黄瓜大幅提升了面食的蛋白与清爽度；建议少喝面汤可减少隐形钠与油脂摄入。可在设置中配置免费 AI 模型启用真实识别。',
-  },
-  {
-    keywords: ['沙拉', '轻食', '鸡胸', '咖啡', '美式', 'salad', 'coffee', 'fit'],
-    title: '轻食鸡胸肉沙拉配冰美式',
-    dishes: [
-      { foodId: 'cn_chicken_salad', grams: 320, label: '1盒标准 (320g)' },
-      { foodId: 'cn_boiled_egg', grams: 50, label: '1个 (50g)' },
-      { foodId: 'cn_iced_americano', grams: 450, label: '1大杯 (450ml)' },
-    ],
-    summary:
-      '【演示结果】高蛋白低脂控卡范本，饱腹感强且膳食纤维充足！点击下方「AI 修正」可试试直接输入“沙拉酱多放了一勺”体验智能调整。',
-  },
-  {
-    keywords: ['牛腩', '牛肉', '西兰花', '糙米', 'beef', 'dinner'],
-    title: '番茄牛腩配蒜蓉西兰花',
-    dishes: [
-      { foodId: 'cn_tomato_beef_brisket', grams: 180, label: '1小份 (180g)' },
-      { foodId: 'cn_garlic_broccoli', grams: 150, label: '1小份 (150g)' },
-      { foodId: 'cn_brown_rice', grams: 150, label: '1碗 (150g)' },
-    ],
-    summary:
-      '【演示结果】优质牛肉蛋白 + 西兰花纤维 + 慢碳糙米，营养结构非常优秀！配置免费 Gemini / 智谱 API Key 后可精准识别任意真实餐盘。',
-  },
-  {
-    keywords: ['早', '包子', '豆浆', '蛋', 'breakfast', 'baozi'],
-    title: '中式元气早餐',
-    dishes: [
-      { foodId: 'cn_pork_baozi', grams: 85, label: '1个 (85g)' },
-      { foodId: 'cn_boiled_egg', grams: 50, label: '1个 (50g)' },
-      { foodId: 'cn_unsweetened_soymilk', grams: 300, label: '1杯 (300ml)' },
-    ],
-    summary:
-      '【演示结果】热乎均衡的中式早餐，蛋白与碳水比例舒适，无糖豆浆帮您稳住上午血糖。随时可在设置中一键接入免费视觉模型。',
-  },
-  {
-    keywords: ['鱼', '鲈鱼', '青菜', '汤', 'fish', 'cantonese'],
-    title: '清蒸鲈鱼配清炒时蔬',
-    dishes: [
-      { foodId: 'cn_steamed_bass', grams: 160, label: '半条可食部 (160g)' },
-      { foodId: 'cn_stirfry_greens', grams: 150, label: '1小份 (150g)' },
-      { foodId: 'cn_seaweed_egg_soup', grams: 250, label: '1碗 (250ml)' },
-      { foodId: 'cn_white_rice', grams: 120, label: '大半碗 (120g)' },
-    ],
-    summary:
-      '【演示结果】清蒸烹饪锁住优质深海/淡水鱼蛋白且油脂极低，是非常友好的减脂正餐组合！在设置里配置免费 API Key 即可解锁真实识图。',
-  },
-];
-
-let demoRotationIndex = 0;
-
-function buildDemoAnalysis(hint?: string): AIAnalysisResult {
-  const foodMap = new Map(CHINESE_FOODS.map((f) => [f.id, f]));
-  const lowerHint = (hint ?? '').toLowerCase();
-
-  let selected: DemoPreset | undefined;
-  if (lowerHint) {
-    selected = DEMO_MEAL_PRESETS.find((preset) =>
-      preset.keywords.some((kw) => lowerHint.includes(kw.toLowerCase()))
-    );
-  }
-
-  if (!selected) {
-    selected = DEMO_MEAL_PRESETS[demoRotationIndex % DEMO_MEAL_PRESETS.length];
-    demoRotationIndex += 1;
-  }
-
-  const items: DishItem[] = [];
-  for (const spec of selected.dishes) {
-    const food = foodMap.get(spec.foodId);
-    if (!food) continue;
-    let dish = dishFromFoodDB(food, spec.grams, spec.label);
-    if (spec.oilLevel) {
-      dish = recalculateDishItem({ ...dish, oilLevel: spec.oilLevel });
-    }
-    dish.confidence = 0.92;
-    items.push(dish);
-  }
-
-  const totals = recalculateMealTotals(items);
-  const healthScore = calculateHealthScore(
-    {
-      calories: totals.totalCalories,
-      protein: totals.totalProtein,
-      carbs: totals.totalCarbs,
-      fat: totals.totalFat,
-      fiber: totals.totalFiber,
-    },
-    items
-  );
-
-  return {
-    title: selected.title,
-    items,
-    healthScore,
-    aiSummary: selected.summary,
-    providerUsed: 'demo',
-    isDemoResult: true,
-  };
-}
-
-// ==================== Local Chinese Natural-Language Meal Parser ====================
+// ==================== Offline Local Chinese Natural-Language Meal Parser ====================
 
 interface ParsedQuantity {
   multiplier: number;
@@ -904,7 +648,6 @@ function findBestFoodMatch(query: string, foodDb: FoodDBItem[]): FoodDBItem | nu
       }
     }
 
-    // Character overlap fallback for compound Chinese dish names
     if (score === 0 && q.length >= 2) {
       let overlap = 0;
       for (const ch of q) {
@@ -965,7 +708,6 @@ function parseMealLocallyFromText(text: string, foodDb: FoodDBItem[]): AIAnalysi
       });
       items.push(dish);
     } else if (searchKey.length >= 1) {
-      // Fallback estimated custom dish if not found in food DB
       const estGrams = parsed.explicitGrams ?? Math.round(150 * parsed.multiplier);
       const estCal = Math.round(estGrams * 1.45);
       const estP = Math.round(estGrams * 0.08 * 10) / 10;
@@ -1025,226 +767,40 @@ function parseMealLocallyFromText(text: string, foodDb: FoodDBItem[]): AIAnalysi
     healthScore,
     aiSummary:
       items.length > 0
-        ? `已通过本地中餐词库为您解析 ${items.length} 项食物，共约 ${totals.totalCalories} 千卡（蛋白质 ${totals.totalProtein}g）。您可以随时滑动分量倍率或切换少油/重油精准微调。`
-        : '未能从文字中提取到具体食物，请尝试输入如“一碗米饭、半份番茄炒蛋、一杯冰美式”。',
-    providerUsed: 'demo',
-    isDemoResult: true,
-  };
-}
-
-function refineLocallyInDemo(
-  current: AIAnalysisResult,
-  userCorrection: string
-): AIAnalysisResult {
-  const text = userCorrection.trim();
-  let directiveText = text;
-  let updatedItems = current.items.map((item) => ({ ...item }));
-  const appliedNotes: string[] = [];
-
-  // 1. Remove dish ("去掉米饭", "没吃鸡蛋", "不要沙拉")
-  const removeMatch = /(?:去掉|删掉|删除|没吃|不要|减去)\s*([^\s，,。；;]+)/.exec(directiveText);
-  if (removeMatch?.[1]) {
-    const target = removeMatch[1];
-    directiveText = directiveText.replace(removeMatch[0], ' ');
-    const beforeLen = updatedItems.length;
-    updatedItems = updatedItems.filter(
-      (item) => !item.name.includes(target) && !target.includes(item.name)
-    );
-    if (updatedItems.length < beforeLen) {
-      appliedNotes.push(`已移除「${target}」`);
-    }
-  }
-
-  // Extract add-dish clause early so its text (e.g. "加一个水煮蛋" or "加半份沙拉")
-  // never triggers portion/oil directives on existing dishes; apply addition in step 5.
-  let addPayload: string | undefined;
-  const addMatch = /(?:加上|加了|再加|还有|外加|多吃了|配了|加(?!倍))\s*([^，,。；;]+)/.exec(
-    directiveText
-  );
-  if (addMatch?.[1]) {
-    addPayload = addMatch[1].trim();
-    directiveText = directiveText.replace(addMatch[0], ' ');
-  }
-
-  const foodByName = new Map(CHINESE_FOODS.map((f) => [f.name, f]));
-  const findMentionedIndices = (sourceText: string): number[] => {
-    const matched: number[] = [];
-    updatedItems.forEach((item, idx) => {
-      const shortName = item.name.replace(/[（(][^）)]*[）)]/g, '');
-      const dbEntry = foodByName.get(item.name);
-      const aliasMatched =
-        dbEntry?.aliases.some((alias) => alias.length >= 2 && sourceText.includes(alias)) ?? false;
-      const suffixMatched = shortName.length >= 3 && sourceText.includes(shortName.slice(-2));
-      if (
-        sourceText.includes(shortName) ||
-        sourceText.includes(item.name) ||
-        aliasMatched ||
-        suffixMatched
-      ) {
-        matched.push(idx);
-      }
-    });
-    return matched;
-  };
-
-  const targetIndices = findMentionedIndices(directiveText);
-  const indicesToModify =
-    targetIndices.length > 0 ? targetIndices : updatedItems.map((_, idx) => idx);
-
-  // 2. Explicit gram change (e.g. "米饭只有100g" / "改成200克")
-  const explicitGramMatch = /(\d+(?:\.\d+)?)\s*(g|克|ml|毫升)/i.exec(directiveText);
-  if (explicitGramMatch && updatedItems.length > 0) {
-    const newGrams = Math.max(10, Math.round(parseFloat(explicitGramMatch[1])));
-    const idx = targetIndices[0] ?? 0;
-    const item = updatedItems[idx];
-    const newMult = Math.max(0.1, Math.min(10, newGrams / Math.max(1, item.baseGrams)));
-    updatedItems[idx] = recalculateDishItem({
-      ...item,
-      multiplier: newMult,
-      portionLabel: `${newGrams}g`,
-    });
-    appliedNotes.push(`已将「${item.name}」调整为约 ${newGrams}g`);
-  }
-
-  // 3. Relative portion adjustment ("只吃了一半", "半份", "双份", "两份")
-  if (/只吃了一半|吃了一半|剩了一半|半份|一半/.test(directiveText) && !explicitGramMatch) {
-    for (const idx of indicesToModify) {
-      const item = updatedItems[idx];
-      updatedItems[idx] = recalculateDishItem({
-        ...item,
-        multiplier: Math.max(0.25, Math.round(item.multiplier * 0.5 * 100) / 100),
-      });
-    }
-    appliedNotes.push('已按减半分量重新计算');
-  } else if (/双份|两份|加倍|多一倍/.test(directiveText) && !explicitGramMatch) {
-    for (const idx of indicesToModify) {
-      const item = updatedItems[idx];
-      updatedItems[idx] = recalculateDishItem({
-        ...item,
-        multiplier: Math.min(4, Math.round(item.multiplier * 2 * 100) / 100),
-      });
-    }
-    appliedNotes.push('已按双倍分量重新计算');
-  }
-
-  // 4. Oil level adjustment (only from directiveText; guard Sichuan "水煮牛肉/水煮鱼/水煮肉片" & "水煮蛋")
-  const oilClauses = directiveText
-    .split(/[，,。；;\n]+/)
-    .map((c) => c.trim())
-    .filter(Boolean);
-  const lightOilRegex = /(?:少油|清淡|去油|涮了水|过水|水煮(?!牛肉|鱼|肉片|蛋))/;
-  const heavyOilRegex = /(?:重油|偏油|多油|很油|红油|外卖偏油|油多)/;
-
-  const lightClause = oilClauses.find((c) => lightOilRegex.test(c));
-  const heavyClause = oilClauses.find((c) => heavyOilRegex.test(c));
-
-  if (lightClause && updatedItems.length > 0) {
-    const mentioned = findMentionedIndices(lightClause);
-    const oilTargets =
-      mentioned.length > 0
-        ? mentioned
-        : updatedItems
-            .map((item, idx) => (item.category !== 'drink' ? idx : -1))
-            .filter((idx) => idx >= 0);
-    for (const idx of oilTargets) {
-      updatedItems[idx] = recalculateDishItem({
-        ...updatedItems[idx],
-        oilLevel: 'light',
-      });
-    }
-    appliedNotes.push('已切换为「少油清淡」估算');
-  } else if (heavyClause && updatedItems.length > 0) {
-    const mentioned = findMentionedIndices(heavyClause);
-    const oilTargets =
-      mentioned.length > 0
-        ? mentioned
-        : updatedItems
-            .map((item, idx) => (item.category !== 'drink' ? idx : -1))
-            .filter((idx) => idx >= 0);
-    for (const idx of oilTargets) {
-      updatedItems[idx] = recalculateDishItem({
-        ...updatedItems[idx],
-        oilLevel: 'heavy',
-      });
-    }
-    appliedNotes.push('已切换为「重油外卖」估算');
-  }
-
-  // 5. Add dish ("加一个水煮蛋", "加一杯冰美式", "还有一碗米饭") - applied after existing edits
-  if (addPayload) {
-    const added = parseMealLocallyFromText(addPayload, CHINESE_FOODS);
-    if (added.items.length > 0) {
-      updatedItems.push(...added.items);
-      appliedNotes.push(`已新增 ${added.items.map((i) => i.name).join('、')}`);
-    }
-  }
-
-  const totals = recalculateMealTotals(updatedItems);
-  const healthScore = calculateHealthScore(
-    {
-      calories: totals.totalCalories,
-      protein: totals.totalProtein,
-      carbs: totals.totalCarbs,
-      fat: totals.totalFat,
-      fiber: totals.totalFiber,
-    },
-    updatedItems
-  );
-
-  const summaryPrefix =
-    appliedNotes.length > 0
-      ? `【演示修正】${appliedNotes.join('，')}。`
-      : `【演示修正】已记录备注「${text}」。`;
-
-  return {
-    title:
-      updatedItems.length > 0
-        ? updatedItems.length === 1
-          ? updatedItems[0].name
-          : current.title
-        : '已清空餐食',
-    items: updatedItems,
-    healthScore,
-    aiSummary: `${summaryPrefix}当前总热量约 ${totals.totalCalories} 千卡，蛋白质 ${totals.totalProtein}g。配置真实 AI Key 后可理解任意复杂口语修正。`,
-    providerUsed: 'demo',
-    isDemoResult: true,
+        ? `已通过内置中餐食库本地解析 ${items.length} 项食物，共约 ${totals.totalCalories} 千卡（蛋白质 ${totals.totalProtein}g）。您可以随时微调分量或用油量。`
+        : '未能从文字中提取到具体食物，请尝试输入如“一碗白米饭、半份番茄炒蛋、一杯冰美式”。',
+    providerUsed: 'zhipu',
+    isDemoResult: false,
   };
 }
 
 // ==================== Public Exported AI Vision Functions ====================
 
 /**
- * Analyzes a meal photo using the configured Vision LLM provider,
- * or returns a curated multi-dish Chinese preset in Demo Mode.
+ * Analyzes a meal photo using built-in Zhipu GLM-4V-Flash.
+ * Requires a valid Zhipu API key (never returns fake demo meals).
  */
 export async function analyzeMealPhoto(
   imageDataUrl: string,
   config: AIConfig,
   hint?: string
 ): Promise<AIAnalysisResult> {
-  if (config.provider === 'demo') {
-    // Brief realistic delay so scanning UI animation feels smooth
-    await new Promise((resolve) => setTimeout(resolve, 650));
-    return buildDemoAnalysis(hint);
+  if (!config.apiKey.trim()) {
+    throw new Error(MISSING_KEY_ERROR);
   }
 
   const userPrompt = hint?.trim()
     ? `请识别这张餐食照片中的所有食物并估算热量和营养成分。用户补充说明：「${hint.trim()}」。仅输出 JSON。`
     : '请识别这张餐食照片中的所有食物并估算热量和营养成分，按中餐常见餐具和分量判断克重与用油量。仅输出 JSON。';
 
-  const rawText = await callProviderLLM(
-    config,
-    VISION_SYSTEM_PROMPT,
-    userPrompt,
-    imageDataUrl
-  );
+  const rawText = await callZhipuGLM(config, VISION_SYSTEM_PROMPT, userPrompt, imageDataUrl);
   const parsed = extractJsonObject(rawText);
-  return normalizeAnalysisResult(parsed, config.provider, false);
+  return normalizeAnalysisResult(parsed);
 }
 
 /**
  * Refines an existing meal analysis using natural-language user correction
- * ("Fix Result / AI 修正" workflow).
+ * via built-in Zhipu GLM-4V-Flash.
  */
 export async function refineMealAnalysis(
   current: AIAnalysisResult,
@@ -1257,9 +813,8 @@ export async function refineMealAnalysis(
     return current;
   }
 
-  if (config.provider === 'demo') {
-    await new Promise((resolve) => setTimeout(resolve, 450));
-    return refineLocallyInDemo(current, trimmed);
+  if (!config.apiKey.trim()) {
+    throw new Error(MISSING_KEY_ERROR);
   }
 
   const currentCompact = {
@@ -1281,20 +836,15 @@ export async function refineMealAnalysis(
 
   const userPrompt = `当前识别结果 JSON：\n${JSON.stringify(currentCompact, null, 2)}\n\n用户的修正说明：「${trimmed}」\n\n请根据用户的修正说明重新计算并输出更新后的完整 JSON。`;
 
-  const rawText = await callProviderLLM(
-    config,
-    REFINE_SYSTEM_PROMPT,
-    userPrompt,
-    imageDataUrl
-  );
+  const rawText = await callZhipuGLM(config, REFINE_SYSTEM_PROMPT, userPrompt, imageDataUrl);
   const parsed = extractJsonObject(rawText);
-  return normalizeAnalysisResult(parsed, config.provider, false);
+  return normalizeAnalysisResult(parsed);
 }
 
 /**
  * Parses a natural-language Chinese meal description into structured dishes.
- * Uses configured AI when available, and falls back cleanly to our local Chinese
- * food & quantity parser in demo mode (or when API key is not yet entered).
+ * Uses built-in Zhipu GLM-4V-Flash when an API key is configured, and gracefully
+ * falls back to the local 144-food Chinese parser offline when no key is set.
  */
 export async function parseMealFromText(
   text: string,
@@ -1306,56 +856,50 @@ export async function parseMealFromText(
     throw new Error('请输入您吃过的食物描述，例如“一碗白米饭、半份番茄炒蛋、一杯冰美式”');
   }
 
-  const preset = AI_PROVIDER_PRESETS[config.provider];
-  const shouldUseLocal =
-    config.provider === 'demo' || (preset.requiresApiKey && !config.apiKey.trim());
-
-  if (shouldUseLocal) {
-    await new Promise((resolve) => setTimeout(resolve, 350));
+  if (!config.apiKey.trim()) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
     return parseMealLocallyFromText(trimmed, foodDb.length > 0 ? foodDb : CHINESE_FOODS);
   }
 
   const userPrompt = `用户餐食描述：「${trimmed}」\n请拆分为各道菜品并估算分量、热量与宏量营养素。仅输出 JSON。`;
 
-  const rawText = await callProviderLLM(config, TEXT_PARSE_SYSTEM_PROMPT, userPrompt);
+  const rawText = await callZhipuGLM(config, TEXT_PARSE_SYSTEM_PROMPT, userPrompt);
   const parsed = extractJsonObject(rawText);
-  return normalizeAnalysisResult(parsed, config.provider, false);
+  return normalizeAnalysisResult(parsed);
 }
 
 /**
- * Tests connectivity and API credentials for the currently configured AI provider.
+ * Tests connectivity and API credentials for built-in Zhipu GLM-4V-Flash.
  */
 export async function testAIConnection(
   config: AIConfig
 ): Promise<{ ok: boolean; message: string; latencyMs?: number }> {
-  if (config.provider === 'demo') {
+  if (!config.apiKey.trim()) {
     return {
-      ok: true,
-      message:
-        '当前为离线演示模式，可直接体验拍照与文字记餐。切换智谱 GLM-4V-Flash 或 Gemini 并填入免费 Key 即可启用真实 AI 识图。',
+      ok: false,
+      message: MISSING_KEY_ERROR,
       latencyMs: 0,
     };
   }
 
   const start = performance.now();
   try {
-    const reply = await callProviderLLM(
+    await callZhipuGLM(
       config,
-      'You are a connectivity test endpoint. Reply with a short JSON object {"status":"ok"}.',
+      'You are a connectivity test endpoint. Reply strictly with {"status":"ok"}.',
       'Reply {"status":"ok"}',
       undefined,
       15000
     );
     const latencyMs = Math.round(performance.now() - start);
-    const preset = AI_PROVIDER_PRESETS[config.provider];
     return {
       ok: true,
-      message: `${preset.shortName}（${resolveModel(config)}）连接成功！响应耗时 ${latencyMs}ms${reply ? '' : ''}`,
+      message: `智谱 GLM-4V-Flash 连接成功！响应耗时 ${latencyMs}ms`,
       latencyMs,
     };
   } catch (err) {
     const latencyMs = Math.round(performance.now() - start);
-    const message = err instanceof Error ? err.message : '连接测试失败，请检查配置';
+    const message = err instanceof Error ? err.message : '连接测试失败，请检查智谱 API Key';
     return {
       ok: false,
       message,

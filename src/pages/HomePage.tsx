@@ -10,7 +10,6 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
-  AI_PROVIDER_PRESETS,
   calculateStreakDays,
   GOAL_MODE_LABELS,
 } from '../services/nutritionCalc';
@@ -64,16 +63,8 @@ const HomePage: React.FC = () => {
   const waterMl = getWaterForDate(selectedDate);
   const streakDays = useMemo(() => calculateStreakDays(meals), [meals]);
 
-  const aiChipLabel = useMemo(() => {
-    if (aiConfig.provider === 'demo') {
-      return '演示模式 · 配免费Key';
-    }
-    const modelName = aiConfig.model?.trim();
-    if (modelName) {
-      return modelName.length > 22 ? `${modelName.slice(0, 20)}…` : modelName;
-    }
-    return AI_PROVIDER_PRESETS[aiConfig.provider]?.shortName ?? 'AI 已就绪';
-  }, [aiConfig.model, aiConfig.provider]);
+  const hasZhipuKey = Boolean(aiConfig.apiKey?.trim());
+  const aiChipLabel = hasZhipuKey ? '智谱识图 · 已就绪' : '配置免费智谱 Key';
 
   const handleToggleTheme = () => {
     triggerHaptic(6);
@@ -167,16 +158,13 @@ const HomePage: React.FC = () => {
             }}
             className="press-scale inline-flex items-center gap-1.5 rounded-full pl-2.5 pr-2 py-1 text-[11px] font-semibold max-w-[68%]"
             style={{
-              backgroundColor:
-                aiConfig.provider === 'demo'
-                  ? 'color-mix(in srgb, var(--carbs) 13%, var(--surface))'
-                  : 'color-mix(in srgb, var(--emerald) 13%, var(--surface))',
-              border:
-                aiConfig.provider === 'demo'
-                  ? '1px solid color-mix(in srgb, var(--carbs) 26%, transparent)'
-                  : '1px solid color-mix(in srgb, var(--emerald) 26%, transparent)',
-              color:
-                aiConfig.provider === 'demo' ? 'var(--carbs)' : 'var(--emerald)',
+              backgroundColor: hasZhipuKey
+                ? 'color-mix(in srgb, var(--emerald) 13%, var(--surface))'
+                : 'color-mix(in srgb, var(--carbs) 13%, var(--surface))',
+              border: hasZhipuKey
+                ? '1px solid color-mix(in srgb, var(--emerald) 26%, transparent)'
+                : '1px solid color-mix(in srgb, var(--carbs) 26%, transparent)',
+              color: hasZhipuKey ? 'var(--emerald)' : 'var(--carbs)',
             }}
           >
             <Sparkles className="w-3 h-3 shrink-0" />

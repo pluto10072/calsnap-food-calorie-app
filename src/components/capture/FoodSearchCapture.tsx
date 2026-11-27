@@ -137,7 +137,7 @@ const FoodSearchCapture: React.FC<FoodSearchCaptureProps> = ({
       items: basket,
       healthScore,
       aiSummary: `已从食库自选 ${basket.length} 项食物，共 ${totals.totalCalories} 千卡（蛋白质 ${totals.totalProtein}g · 碳水 ${totals.totalCarbs}g · 脂肪 ${totals.totalFat}g）。`,
-      providerUsed: 'demo',
+      providerUsed: 'zhipu',
       isDemoResult: false,
     });
   };

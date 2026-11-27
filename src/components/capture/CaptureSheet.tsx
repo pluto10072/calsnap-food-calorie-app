@@ -11,7 +11,6 @@ import { useApp } from '../../context/AppContext';
 import { analyzeMealPhoto } from '../../services/aiVision';
 import { compressImageForAI, createMealThumbnail } from '../../services/imageUtils';
 import {
-  AI_PROVIDER_PRESETS,
   calculateHealthScore,
   getLocalDateStr,
   MEAL_TYPE_LABELS,
@@ -20,7 +19,6 @@ import {
 } from '../../services/nutritionCalc';
 import type { AIAnalysisResult, CaptureMode, DishItem, MealRecord } from '../../types';
 import CameraViewfinder from './CameraViewfinder';
-import { generateDemoMealPhoto } from './demoMealImage';
 import FoodSearchCapture from './FoodSearchCapture';
 import MealReviewEditor from './MealReviewEditor';
 import ScanningOverlay, { type ScanStage } from './ScanningOverlay';
@@ -105,22 +103,26 @@ const CaptureSheet: React.FC = () => {
 
   const runPhotoAnalysisPipeline = async (
     fileOrDataUrl: File | Blob | string,
-    source: 'camera' | 'album',
-    options?: { forceDemo?: boolean; overrideHint?: string }
+    source: 'camera' | 'album'
   ) => {
+    const trimmedKey = aiConfig.apiKey.trim();
+    if (!trimmedKey) {
+      setScanError('尚未填写智谱免费 API Key，请前往「我的 → 智谱 AI 拍照识图」粘贴后即可拍照识别');
+      return;
+    }
+
     const token = ++scanTokenRef.current;
-    const effectiveConfig = options?.forceDemo
-      ? { ...aiConfig, provider: 'demo' as const }
-      : aiConfig;
-    const preset = AI_PROVIDER_PRESETS[effectiveConfig.provider];
+    const zhipuConfig = {
+      provider: 'zhipu' as const,
+      apiKey: trimmedKey,
+      baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+      model: 'glm-4v-flash',
+      proxyUrl: '',
+    };
 
     setScanError(null);
     setResultSource(source);
-    setScanProviderLabel(
-      effectiveConfig.provider === 'demo'
-        ? '离线演示识图'
-        : `${preset.shortName} · ${effectiveConfig.model || preset.defaultModel}`
-    );
+    setScanProviderLabel('智谱 GLM-4V-Flash 识图');
 
     let tempObjectUrl: string | null = null;
     if (typeof fileOrDataUrl === 'string') {
@@ -150,11 +152,10 @@ const CaptureSheet: React.FC = () => {
       setMealThumbUrl(thumb);
       setScanStage('analyzing');
 
-      const mergedHint = [options?.overrideHint, hint.trim()].filter(Boolean).join('，');
       const result = await analyzeMealPhoto(
         compressed.dataUrl,
-        effectiveConfig,
-        mergedHint || undefined
+        zhipuConfig,
+        hint.trim() || undefined
       );
 
       if (token !== scanTokenRef.current) return;
@@ -171,17 +172,11 @@ const CaptureSheet: React.FC = () => {
         tempObjectUrl = null;
       }
       if (token !== scanTokenRef.current) return;
-      setScanError(err instanceof Error ? err.message : '识别失败，请重试或切换其他模型');
+      setScanError(
+        err instanceof Error ? err.message : '识别失败，请检查网络或智谱 API Key 后重试'
+      );
       setStep('input');
     }
-  };
-
-  const handleRunDemoScan = () => {
-    const sample = generateDemoMealPhoto();
-    void runPhotoAnalysisPipeline(sample.dataUrl, 'camera', {
-      forceDemo: true,
-      overrideHint: sample.hint,
-    });
   };
 
   const handleQuickSaveFromSearch = async (items: DishItem[]) => {
@@ -365,7 +360,6 @@ const CaptureSheet: React.FC = () => {
                 onSelectImage={(fileOrUrl, src) => {
                   void runPhotoAnalysisPipeline(fileOrUrl, src);
                 }}
-                onRunDemo={handleRunDemoScan}
                 onOpenSettings={handleGoSettings}
                 errorMessage={scanError}
               />

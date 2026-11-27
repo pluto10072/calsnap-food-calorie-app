@@ -9,23 +9,21 @@ import {
 } from '@capacitor/camera';
 import {
   Camera,
+  ChevronRight,
   Image as ImageIcon,
+  KeyRound,
   Loader2,
   RefreshCw,
   Settings,
-  Sparkles,
   Upload,
-  Wand2,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { AI_PROVIDER_PRESETS } from '../../services/nutritionCalc';
 
 interface CameraViewfinderProps {
   mode: 'camera' | 'album';
   hint: string;
   onHintChange: (val: string) => void;
   onSelectImage: (fileOrDataUrl: File | Blob | string, source: 'camera' | 'album', customHint?: string) => void;
-  onRunDemo: () => void;
   onOpenSettings: () => void;
   errorMessage?: string | null;
 }
@@ -61,12 +59,13 @@ const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
   hint,
   onHintChange,
   onSelectImage,
-  onRunDemo,
   onOpenSettings,
   errorMessage,
 }) => {
-  const { aiConfig, triggerHaptic } = useApp();
+  const { aiConfig, showToast, triggerHaptic } = useApp();
   const isNative = Capacitor.isNativePlatform();
+  const hasApiKey = Boolean(aiConfig.apiKey.trim());
+
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const nativeCameraInputRef = useRef<HTMLInputElement | null>(null);
@@ -131,14 +130,14 @@ const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
       if (err instanceof Error && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
         setCameraReason('未开启相机权限，您仍可点击下方「系统相机拍摄」或「从相册选图」');
       } else {
-        setCameraReason('未检测到可用实时摄像头，推荐直接调用系统相机或体验一键演示识图');
+        setCameraReason('未检测到可用实时摄像头，推荐直接调用系统相机或从相册选图');
       }
     }
   }, [stopCameraStream]);
 
   useEffect(() => {
     setNativeError(null);
-    if (isNative) {
+    if (isNative || !hasApiKey) {
       stopCameraStream();
       setStreamState('idle');
       return;
@@ -154,9 +153,18 @@ const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
     return () => {
       stopCameraStream();
     };
-  }, [isNative, mode, startCameraStream, stopCameraStream]);
+  }, [hasApiKey, isNative, mode, startCameraStream, stopCameraStream]);
+
+  const guardApiKey = (): boolean => {
+    if (hasApiKey) return true;
+    triggerHaptic(8);
+    showToast('请先填入免费智谱 API Key 后即可拍照识图', 'info');
+    onOpenSettings();
+    return false;
+  };
 
   const handleNativeCapture = async (source: 'camera' | 'album') => {
+    if (!guardApiKey()) return;
     if (isNativeBusy) return;
     stopCameraStream();
     triggerHaptic(10);
@@ -210,6 +218,7 @@ const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
   };
 
   const handleTriggerCamera = () => {
+    if (!guardApiKey()) return;
     if (isNative) {
       void handleNativeCapture('camera');
     } else {
@@ -218,6 +227,7 @@ const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
   };
 
   const handleTriggerAlbum = () => {
+    if (!guardApiKey()) return;
     if (isNative) {
       void handleNativeCapture('album');
     } else {
@@ -226,6 +236,7 @@ const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
   };
 
   const handleCaptureFrame = () => {
+    if (!guardApiKey()) return;
     const video = videoRef.current;
     if (!video || !video.videoWidth || !video.videoHeight) {
       nativeCameraInputRef.current?.click();
@@ -252,6 +263,7 @@ const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (!guardApiKey()) return;
     stopCameraStream();
     triggerHaptic(10);
     onSelectImage(file, source);
@@ -264,12 +276,9 @@ const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
     onHintChange(trimmed ? `${trimmed}，${chip}` : chip);
   };
 
-  const preset = AI_PROVIDER_PRESETS[aiConfig.provider];
-  const isDemo = aiConfig.provider === 'demo';
-
   return (
     <div className="px-4 pb-6 pt-1 space-y-4 animate-fade-in">
-      {/* Hidden native mobile file inputs */}
+      {/* Hidden native mobile file inputs (Web PWA) */}
       <input
         ref={nativeCameraInputRef}
         type="file"
@@ -286,35 +295,79 @@ const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
         onChange={(e) => handleFileChange(e, 'album')}
       />
 
-      {/* Provider indicator banner */}
-      <div
-        className="flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5"
-        style={{
-          backgroundColor: 'var(--surface-subtle)',
-          border: '1px solid var(--border)',
-        }}
-      >
-        <div className="flex items-center gap-2 min-w-0">
-          <span
-            className="w-2 h-2 rounded-full shrink-0"
-            style={{ backgroundColor: isDemo ? 'var(--carbs)' : 'var(--emerald)' }}
-          />
-          <span className="text-[12px] font-medium text-[var(--text-secondary)] truncate">
-            {isDemo
-              ? '当前：离线演示模式（拍照体验示例结果）'
-              : `已连接：${preset.shortName} · ${aiConfig.model || preset.defaultModel}`}
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          className="press-scale shrink-0 flex items-center gap-1 text-[12px] font-semibold text-[var(--text)] px-2.5 py-1 rounded-full"
-          style={{ backgroundColor: 'var(--surface)' }}
+      {/* Built-in Zhipu Status / Setup Callout */}
+      {hasApiKey ? (
+        <div
+          className="flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5"
+          style={{
+            backgroundColor: 'var(--surface-subtle)',
+            border: '1px solid var(--border)',
+          }}
         >
-          <Settings className="w-3 h-3" />
-          <span>{isDemo ? '配免费 Key' : '切换'}</span>
-        </button>
-      </div>
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ backgroundColor: 'var(--emerald)' }}
+            />
+            <span className="text-[12.5px] font-semibold text-[var(--text)] truncate">
+              智谱 GLM-4V-Flash · 已就绪
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="press-scale shrink-0 flex items-center gap-1 text-[12px] font-medium text-[var(--text-secondary)] px-2.5 py-1 rounded-full"
+            style={{ backgroundColor: 'var(--surface)' }}
+          >
+            <Settings className="w-3 h-3" />
+            <span>管理</span>
+          </button>
+        </div>
+      ) : (
+        <div
+          className="rounded-2xl p-4 space-y-3"
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--carbs) 11%, var(--surface))',
+            border: '1px solid color-mix(in srgb, var(--carbs) 30%, var(--border))',
+          }}
+        >
+          <div className="flex items-start gap-2.5">
+            <div
+              className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--carbs) 20%, transparent)',
+                color: 'var(--carbs)',
+              }}
+            >
+              <KeyRound className="w-4 h-4" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <p className="text-[14px] font-bold text-[var(--text)] leading-snug">
+                还差一步：填入免费智谱 API Key 即可拍照识图
+              </p>
+              <p className="text-[12px] text-[var(--text-secondary)] mt-1 leading-relaxed">
+                已内置免费智谱 GLM-4V-Flash 模型，国内直连无需订阅；不填 Key 也可直接用上方「搜食物」和「一句话记」。
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(8);
+              onOpenSettings();
+            }}
+            className="press-scale w-full min-h-[44px] rounded-xl text-[13.5px] font-bold flex items-center justify-center gap-1"
+            style={{
+              backgroundColor: 'var(--accent)',
+              color: 'var(--accent-fg)',
+            }}
+          >
+            <span>去填写免费 Key</span>
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Error banner if previous scan or native camera failed */}
       {(errorMessage || nativeError) && (
@@ -339,7 +392,7 @@ const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
             border: '1px solid var(--border-strong)',
           }}
         >
-          {!isNative && (
+          {!isNative && hasApiKey && (
             <video
               ref={videoRef}
               playsInline
@@ -359,7 +412,7 @@ const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
             <span className="absolute bottom-0 right-0 w-7 h-7 border-b-[3px] border-r-[3px] border-white/90 rounded-br-xl" />
           </div>
 
-          {!isNative && streamState === 'active' ? (
+          {!isNative && hasApiKey && streamState === 'active' ? (
             <>
               <div className="absolute top-3 left-1/2 -translate-x-1/2 rounded-full px-3 py-1 bg-black/50 backdrop-blur-md text-white/90 text-[12px] font-medium whitespace-nowrap">
                 将整份餐盘置于框内，俯拍更准确
@@ -397,7 +450,7 @@ const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
               </div>
             </>
           ) : (
-            /* Native Capacitor Camera Hero / Web Graceful Fallback */
+            /* Native Capacitor Camera Hero / Key-Pending / Web Fallback */
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6 py-5 bg-gradient-to-b from-zinc-900/95 to-zinc-950/95">
               <div className="w-14 h-14 rounded-2xl bg-white/10 flex items-center justify-center mb-3">
                 {isNativeBusy ? (
@@ -407,18 +460,22 @@ const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
                 )}
               </div>
               <p className="text-[15px] font-semibold text-white">
-                {isNative
-                  ? isNativeBusy
-                    ? '正在调用系统相机…'
-                    : '拍照识别本餐热量'
-                  : streamState === 'starting'
-                    ? '正在打开摄像头…'
-                    : '使用系统相机或相册拍餐'}
+                {!hasApiKey
+                  ? '配置免费智谱 Key 后开启拍照识图'
+                  : isNative
+                    ? isNativeBusy
+                      ? '正在调用系统相机…'
+                      : '拍照识别本餐热量'
+                    : streamState === 'starting'
+                      ? '正在打开摄像头…'
+                      : '使用系统相机或相册拍餐'}
               </p>
               <p className="text-[12px] text-white/65 mt-1.5 leading-relaxed max-w-[260px]">
-                {isNative
-                  ? '调用手机原生高清相机俯拍餐盘，AI 自动拆解每道中餐菜品与份量'
-                  : cameraReason || '俯拍整份餐盘与主食，AI 自动拆分每道中餐菜品并估算热量'}
+                {!hasApiKey
+                  ? '俯拍整份餐盘与主食，智谱 GLM-4V-Flash 自动拆解每道中餐菜品与热量'
+                  : isNative
+                    ? '调用手机原生高清相机俯拍餐盘，AI 自动拆解每道中餐菜品与份量'
+                    : cameraReason || '俯拍整份餐盘与主食，AI 自动拆分每道中餐菜品并估算热量'}
               </p>
 
               <div className="flex flex-wrap items-center justify-center gap-2.5 mt-4">
@@ -429,18 +486,22 @@ const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
                   className="press-scale flex items-center gap-1.5 px-4 min-h-[44px] rounded-full bg-white text-zinc-950 text-[13px] font-semibold disabled:opacity-60"
                 >
                   <Camera className="w-4 h-4" />
-                  <span>{isNative ? '打开相机拍餐' : '系统相机拍摄'}</span>
+                  <span>
+                    {!hasApiKey ? '先去填免费 Key' : isNative ? '打开相机拍餐' : '系统相机拍摄'}
+                  </span>
                 </button>
-                <button
-                  type="button"
-                  disabled={isNativeBusy}
-                  onClick={handleTriggerAlbum}
-                  className="press-scale flex items-center gap-1.5 px-4 min-h-[44px] rounded-full bg-white/15 text-white text-[13px] font-medium border border-white/15 disabled:opacity-60"
-                >
-                  <ImageIcon className="w-4 h-4" />
-                  <span>相册选图</span>
-                </button>
-                {!isNative && streamState === 'unavailable' && (
+                {hasApiKey && (
+                  <button
+                    type="button"
+                    disabled={isNativeBusy}
+                    onClick={handleTriggerAlbum}
+                    className="press-scale flex items-center gap-1.5 px-4 min-h-[44px] rounded-full bg-white/15 text-white text-[13px] font-medium border border-white/15 disabled:opacity-60"
+                  >
+                    <ImageIcon className="w-4 h-4" />
+                    <span>相册选图</span>
+                  </button>
+                )}
+                {!isNative && hasApiKey && streamState === 'unavailable' && (
                   <button
                     type="button"
                     onClick={() => void startCameraStream()}
@@ -480,7 +541,11 @@ const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
             )}
           </div>
           <p className="text-[16px] font-semibold text-[var(--text)]">
-            {isNativeBusy ? '正在打开手机相册…' : '点击从手机相册选择照片'}
+            {!hasApiKey
+              ? '填好智谱 Key 后从相册识图'
+              : isNativeBusy
+                ? '正在打开手机相册…'
+                : '点击从手机相册选择照片'}
           </p>
           <p className="text-[13px] text-[var(--text-secondary)] mt-1.5 max-w-[260px] leading-relaxed">
             支持外卖盒饭、多人合菜、面食轻食与奶茶咖啡，自动压缩保护流量
@@ -493,7 +558,7 @@ const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
             }}
           >
             <ImageIcon className="w-4 h-4" />
-            <span>打开相册</span>
+            <span>{hasApiKey ? '打开相册' : '去填写免费 Key'}</span>
           </span>
         </button>
       )}
@@ -533,42 +598,6 @@ const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
           ))}
         </div>
       </div>
-
-      {/* 1-Tap Demo Experience Button */}
-      <button
-        type="button"
-        onClick={() => {
-          stopCameraStream();
-          triggerHaptic(10);
-          onRunDemo();
-        }}
-        className="press-scale w-full min-h-[50px] rounded-2xl px-4 py-3 flex items-center justify-between gap-3"
-        style={{
-          backgroundColor: 'color-mix(in srgb, var(--emerald) 11%, var(--surface))',
-          border: '1px solid color-mix(in srgb, var(--emerald) 30%, var(--border))',
-        }}
-      >
-        <div className="flex items-center gap-2.5 text-left">
-          <div
-            className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-            style={{
-              backgroundColor: 'var(--emerald)',
-              color: '#FFFFFF',
-            }}
-          >
-            <Wand2 className="w-4 h-4" />
-          </div>
-          <div>
-            <p className="text-[14px] font-semibold text-[var(--text)] leading-tight">
-              演示拍照识别（免传图体验）
-            </p>
-            <p className="text-[12px] text-[var(--text-secondary)] mt-0.5">
-              生成中餐样图，一键体验 AI 拆菜与微调
-            </p>
-          </div>
-        </div>
-        <Sparkles className="w-4 h-4 shrink-0 text-[var(--emerald)]" />
-      </button>
     </div>
   );
 };
