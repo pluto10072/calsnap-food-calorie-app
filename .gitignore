@@ -1,0 +1,44 @@
+# Dependencies
+node_modules
+.pnp
+.pnp.*
+
+# Build outputs
+dist
+dist-ssr
+*.local
+
+# Editor & OS
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Logs & env
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+.env
+.env.*
+!.env.example
+
+# Native Mobile Build Artifacts (keep android/ & ios/ project sources and icon assets tracked)
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+ios/DerivedData/
+ios/build/
+ios/App/build/
+ios/App/Pods/
+ios/App/output/
+*.apk
+*.aab
+*.ipa
+*.keystore
+*.jks

@@ -1,0 +1,202 @@
+import React from 'react';
+import { Monitor, Moon, Sparkles, Sun, Vibrate } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import type { ThemeMode } from '../types';
+import AIConfigSection from '../components/settings/AIConfigSection';
+import DataBackupSection from '../components/settings/DataBackupSection';
+import ProfileGoalSection from '../components/settings/ProfileGoalSection';
+import PWAInstallCard from '../components/settings/PWAInstallCard';
+
+const THEME_OPTIONS: Array<{
+  id: ThemeMode;
+  label: string;
+  Icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: 'system', label: '跟随系统', Icon: Monitor },
+  { id: 'light', label: '浅色', Icon: Sun },
+  { id: 'dark', label: '深色', Icon: Moon },
+];
+
+interface ToggleSwitchProps {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  ariaLabel: string;
+}
+
+const ToggleSwitch: React.FC<ToggleSwitchProps> = ({ checked, onChange, ariaLabel }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    aria-label={ariaLabel}
+    onClick={() => onChange(!checked)}
+    className="relative inline-flex h-[30px] w-[52px] shrink-0 items-center rounded-full transition-colors duration-200 cursor-pointer"
+    style={{
+      backgroundColor: checked ? 'var(--emerald)' : 'var(--surface-subtle)',
+      border: `1px solid ${checked ? 'transparent' : 'var(--border-strong)'}`,
+    }}
+  >
+    <span
+      className="inline-block h-[24px] w-[24px] rounded-full bg-white shadow-sm transition-transform duration-200"
+      style={{
+        transform: checked ? 'translateX(24px)' : 'translateX(2px)',
+      }}
+    />
+  </button>
+);
+
+const SettingsPage: React.FC = () => {
+  const { settings, updateSettings, triggerHaptic } = useApp();
+
+  return (
+    <div className="px-5 pt-5 pb-8 space-y-6">
+      {/* Page Header */}
+      <header className="flex items-end justify-between gap-3">
+        <div>
+          <h1 className="text-[26px] font-bold tracking-tight text-[var(--text)] leading-tight">
+            我的
+          </h1>
+          <p className="text-[12.5px] text-[var(--text-secondary)] mt-0.5">
+            食刻 · CalSnap — 零订阅中餐 AI 热量记录
+          </p>
+        </div>
+        <span
+          className="text-[11px] font-semibold px-2.5 py-1 rounded-full shrink-0"
+          style={{
+            backgroundColor: 'var(--surface)',
+            color: 'var(--text-secondary)',
+            border: '1px solid var(--border)',
+          }}
+        >
+          v1.0 PWA
+        </span>
+      </header>
+
+      {/* 1. Profile & Smart Calorie Goals */}
+      <ProfileGoalSection />
+
+      {/* 2. BYOK AI Vision Model Config */}
+      <AIConfigSection />
+
+      {/* 3. PWA Install to Home Screen */}
+      <PWAInstallCard />
+
+      {/* 4. Appearance & Preferences */}
+      <section className="space-y-2.5">
+        <h2 className="text-[13px] font-semibold uppercase tracking-wide text-[var(--text-secondary)] px-1">
+          外观与偏好
+        </h2>
+
+        <div className="card-surface rounded-[24px] p-4 space-y-4">
+          {/* Theme Segmented Control */}
+          <div className="space-y-2">
+            <span className="block text-[13.5px] font-semibold text-[var(--text)]">
+              界面主题
+            </span>
+            <div
+              className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl"
+              style={{ backgroundColor: 'var(--surface-subtle)' }}
+            >
+              {THEME_OPTIONS.map(({ id, label, Icon }) => {
+                const active = settings.theme === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic(6);
+                      void updateSettings({ theme: id });
+                    }}
+                    className="press-scale min-h-[42px] rounded-xl flex items-center justify-center gap-1.5 text-[13px] font-semibold transition-all"
+                    style={{
+                      backgroundColor: active ? 'var(--surface)' : 'transparent',
+                      color: active ? 'var(--text)' : 'var(--text-secondary)',
+                      boxShadow: active ? 'var(--shadow-card)' : 'none',
+                    }}
+                  >
+                    <Icon className="w-4 h-4" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Switches */}
+          <div
+            className="pt-3 space-y-3.5"
+            style={{ borderTop: '1px solid var(--border)' }}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: 'var(--surface-subtle)' }}
+                >
+                  <Vibrate className="w-4 h-4 text-[var(--text-secondary)]" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[14px] font-semibold text-[var(--text)] leading-tight">
+                    触感震动反馈
+                  </p>
+                  <p className="text-[11.5px] text-[var(--text-secondary)] mt-0.5">
+                    拍照、微调分量和保存时提供轻微震动提示
+                  </p>
+                </div>
+              </div>
+              <ToggleSwitch
+                checked={settings.hapticsEnabled}
+                ariaLabel="切换触感震动反馈"
+                onChange={(next) => {
+                  void updateSettings({ hapticsEnabled: next });
+                }}
+              />
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                  style={{ backgroundColor: 'var(--surface-subtle)' }}
+                >
+                  <Sparkles className="w-4 h-4 text-[var(--emerald)]" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[14px] font-semibold text-[var(--text)] leading-tight">
+                    显示餐食健康评分
+                  </p>
+                  <p className="text-[11.5px] text-[var(--text-secondary)] mt-0.5">
+                    根据蛋白质、纤维与用油情况展示 1–10 营养评分
+                  </p>
+                </div>
+              </div>
+              <ToggleSwitch
+                checked={settings.showHealthScore}
+                ariaLabel="切换显示餐食健康评分"
+                onChange={(next) => {
+                  triggerHaptic(5);
+                  void updateSettings({ showHealthScore: next });
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 5. Data Backup & Privacy */}
+      <DataBackupSection />
+
+      {/* Minimalist Footer */}
+      <footer className="text-center pt-1 pb-2 space-y-1">
+        <p className="text-[12px] font-medium text-[var(--text-tertiary)]">
+          食刻 · CalSnap — 自由掌控每一餐的热量与营养
+        </p>
+        <p className="text-[11px] text-[var(--text-tertiary)] opacity-75">
+          零会员费 · 隐私存本地 · 专为中餐打造
+        </p>
+      </footer>
+    </div>
+  );
+};
+
+export default SettingsPage;
