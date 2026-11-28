@@ -16,6 +16,8 @@ import {
   MEAL_TYPE_LABELS,
   recalculateMealTotals,
   suggestMealTypeByTime,
+  ZHIPU_DEFAULT_BASE_URL,
+  ZHIPU_DEFAULT_MODEL,
 } from '../../services/nutritionCalc';
 import type { AIAnalysisResult, CaptureMode, DishItem, MealRecord } from '../../types';
 import CameraViewfinder from './CameraViewfinder';
@@ -115,14 +117,14 @@ const CaptureSheet: React.FC = () => {
     const zhipuConfig = {
       provider: 'zhipu' as const,
       apiKey: trimmedKey,
-      baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
-      model: 'glm-4v-flash',
+      baseUrl: ZHIPU_DEFAULT_BASE_URL,
+      model: ZHIPU_DEFAULT_MODEL,
       proxyUrl: '',
     };
 
     setScanError(null);
     setResultSource(source);
-    setScanProviderLabel('智谱 GLM-4V-Flash 识图');
+    setScanProviderLabel('智谱 GLM-4.6V-Flash 识图');
 
     let tempObjectUrl: string | null = null;
     if (typeof fileOrDataUrl === 'string') {

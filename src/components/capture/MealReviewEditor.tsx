@@ -23,6 +23,8 @@ import {
   recalculateDishItem,
   recalculateMealTotals,
   suggestMealTypeByTime,
+  ZHIPU_DEFAULT_BASE_URL,
+  ZHIPU_DEFAULT_MODEL,
 } from '../../services/nutritionCalc';
 import type {
   AIAnalysisResult,
@@ -198,8 +200,8 @@ const MealReviewEditor: React.FC<MealReviewEditorProps> = ({
       const zhipuConfig = {
         provider: 'zhipu' as const,
         apiKey: aiConfig.apiKey.trim(),
-        baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
-        model: 'glm-4v-flash',
+        baseUrl: ZHIPU_DEFAULT_BASE_URL,
+        model: ZHIPU_DEFAULT_MODEL,
         proxyUrl: '',
       };
       const refined = await refineMealAnalysis(

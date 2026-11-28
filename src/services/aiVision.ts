@@ -12,7 +12,7 @@ import {
   recalculateDishItem,
   recalculateMealTotals,
   ZHIPU_DEFAULT_BASE_URL,
-  ZHIPU_DEFAULT_MODEL,
+  ZHIPU_FALLBACK_MODELS,
 } from './nutritionCalc';
 
 const MISSING_KEY_ERROR =
@@ -153,11 +153,26 @@ function ensureImageDataUrl(input: string): string {
 }
 
 /**
+ * Strips chain-of-thought reasoning blocks (`<think>...</think>`),
+ * Zhipu grounding box wrappers (`<|begin_of_box|>...<|end_of_box|>`),
+ * and `<answer>` tags before JSON extraction so `glm-4.6v-flash` and
+ * `glm-4.1v-thinking-flash` outputs always parse cleanly.
+ */
+function stripReasoningWrappers(rawText: string): string {
+  return rawText
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/<\|begin_of_box\|>\s*\[[\s\S]*?\]\s*<\|end_of_box\|>/gi, '')
+    .replace(/<\|(?:begin|end)_of_box\|>/gi, '')
+    .replace(/<\/?answer>/gi, '')
+    .trim();
+}
+
+/**
  * Extracts a JSON object from LLM responses (handles <think> tags,
- * ```json fences, and leading/trailing prose).
+ * <|begin_of_box|> wrappers, ```json fences, and leading/trailing prose).
  */
 function extractJsonObject(rawText: string): RawAIResponse {
-  const withoutThink = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  const withoutThink = stripReasoningWrappers(rawText);
 
   try {
     const direct = JSON.parse(withoutThink) as unknown;
@@ -354,9 +369,23 @@ function normalizeAnalysisResult(raw: RawAIResponse): AIAnalysisResult {
   };
 }
 
-// ==================== Built-in Zhipu GLM-4V-Flash Transport ====================
+// ==================== Built-in Zhipu GLM-4.6V-Flash Transport ====================
 
-function formatZhipuHttpError(status: number, bodyText: string): string {
+class ZhipuApiError extends Error {
+  status: number;
+  errorCode: string;
+  rawDetail: string;
+
+  constructor(message: string, status: number, errorCode: string, rawDetail: string) {
+    super(message);
+    this.name = 'ZhipuApiError';
+    this.status = status;
+    this.errorCode = errorCode;
+    this.rawDetail = rawDetail;
+  }
+}
+
+function parseZhipuHttpError(status: number, bodyText: string, model: string): ZhipuApiError {
   let detail = '';
   let errorCode = '';
   try {
@@ -372,23 +401,73 @@ function formatZhipuHttpError(status: number, bodyText: string): string {
     detail = bodyText.slice(0, 140);
   }
 
+  let message: string;
   if (status === 401 || status === 403 || errorCode === '1001' || errorCode === '1002') {
-    return `智谱 API Key 鉴权失败（HTTP ${status}）：请检查在「我的 → 智谱 AI 识图」填写的 API Key 是否完整有效。${detail ? `（${detail}）` : ''}`;
+    message = `智谱 API Key 鉴权失败（HTTP ${status}）：请检查在「我的 → 智谱 AI 识图」填写的 API Key 是否完整有效。${detail ? `（${detail}）` : ''}`;
+  } else if (
+    status === 429 ||
+    errorCode === '1302' ||
+    errorCode === '1303' ||
+    errorCode === '1305'
+  ) {
+    message = `智谱 ${model} 当前高峰期访问量过大或限流（HTTP ${status}${errorCode ? ` / ${errorCode}` : ''}），请等待几秒后重试。`;
+  } else if (errorCode === '1113') {
+    message = '智谱账户余额或额度状态异常（错误码 1113），请登录智谱开放平台查看账号状态。';
+  } else if (status >= 500) {
+    message = `智谱 AI 服务暂时繁忙（HTTP ${status}），请稍后重试。`;
+  } else {
+    message = `智谱 AI（${model}）请求失败（HTTP ${status}${errorCode ? ` / ${errorCode}` : ''}）${detail ? `：${detail}` : ''}`;
   }
-  if (status === 429 || errorCode === '1302' || errorCode === '1303') {
-    return '智谱 GLM-4V-Flash 当前请求过于频繁（HTTP 429），请等待几秒后重试。';
+
+  return new ZhipuApiError(message, status, errorCode, detail || bodyText.slice(0, 200));
+}
+
+function shouldRetryNextModel(err: unknown): boolean {
+  if (!(err instanceof ZhipuApiError)) return false;
+
+  // Never retry auth or account-balance failures
+  if (
+    err.status === 401 ||
+    err.status === 403 ||
+    err.errorCode === '1001' ||
+    err.errorCode === '1002' ||
+    err.errorCode === '1113'
+  ) {
+    return false;
   }
-  if (errorCode === '1113') {
-    return '智谱账户余额或额度状态异常（错误码 1113），请登录智谱开放平台查看账号状态。';
+
+  const combined = `${err.rawDetail} ${err.message}`;
+
+  // 1. Model-not-found / unsupported errors
+  if (
+    (err.status === 400 || err.status === 404) &&
+    (err.errorCode === '1211' ||
+      /model|模型不存在|模型.*不支持|not\s*found|invalid.*model/i.test(combined))
+  ) {
+    return true;
   }
-  if (status >= 500) {
-    return `智谱 AI 服务暂时繁忙（HTTP ${status}），请稍后重试。`;
+
+  // 2. Peak-hour congestion, rate limits, or temporary server overload
+  if (
+    err.status === 429 ||
+    err.status === 500 ||
+    err.status === 502 ||
+    err.status === 503 ||
+    err.status === 504 ||
+    err.errorCode === '1302' ||
+    err.errorCode === '1303' ||
+    err.errorCode === '1305' ||
+    /访问量过大|繁忙|限流|rate\s*limit|too\s*many\s*requests|overloaded/i.test(combined)
+  ) {
+    return true;
   }
-  return `智谱 AI 请求失败（HTTP ${status}${errorCode ? ` / ${errorCode}` : ''}）${detail ? `：${detail}` : ''}`;
+
+  return false;
 }
 
 async function performZhipuFetch(
   apiKey: string,
+  model: string,
   body: unknown,
   proxyUrl?: string,
   timeoutMs = 45000
@@ -425,7 +504,7 @@ async function performZhipuFetch(
 
     const rawText = await response.text();
     if (!response.ok) {
-      throw new Error(formatZhipuHttpError(response.status, rawText));
+      throw parseZhipuHttpError(response.status, rawText, model);
     }
 
     try {
@@ -453,11 +532,16 @@ async function performZhipuFetch(
   }
 }
 
+interface ZhipuCallResult {
+  text: string;
+  modelUsed: string;
+}
+
 /**
- * Calls built-in Zhipu GLM-4V-Flash.
+ * Calls built-in Zhipu vision models with automatic fallback across ZHIPU_FALLBACK_MODELS
+ * (`glm-4.6v-flash` -> `glm-4.1v-thinking-flash` -> `glm-4v-flash`).
  * IMPORTANT: Combines instructions & user text into a single `role: 'user'` message
- * without `role: 'system'` and without `response_format` for strict Zhipu GLM-4V-Flash
- * API compatibility (avoids error 1214).
+ * without `role: 'system'` and without `response_format` for strict Zhipu API compatibility.
  */
 async function callZhipuGLM(
   config: AIConfig,
@@ -465,7 +549,7 @@ async function callZhipuGLM(
   userText: string,
   imageDataUrl?: string,
   timeoutMs = 45000
-): Promise<string> {
+): Promise<ZhipuCallResult> {
   const apiKey = config.apiKey.trim();
   if (!apiKey) {
     throw new Error(MISSING_KEY_ERROR);
@@ -480,40 +564,70 @@ async function callZhipuGLM(
       ]
     : combinedPrompt;
 
-  const payload = {
-    model: ZHIPU_DEFAULT_MODEL,
-    temperature: 0.2,
-    messages: [
-      {
-        role: 'user',
-        content: userContent,
-      },
-    ],
-  };
+  let lastError: unknown;
 
-  const data = (await performZhipuFetch(apiKey, payload, config.proxyUrl, timeoutMs)) as {
-    choices?: Array<{
-      message?: {
-        content?: string | Array<{ type?: string; text?: string }>;
+  for (let i = 0; i < ZHIPU_FALLBACK_MODELS.length; i++) {
+    const model = ZHIPU_FALLBACK_MODELS[i];
+    const payload = {
+      model,
+      temperature: 0.2,
+      messages: [
+        {
+          role: 'user',
+          content: userContent,
+        },
+      ],
+    };
+
+    try {
+      const data = (await performZhipuFetch(
+        apiKey,
+        model,
+        payload,
+        config.proxyUrl,
+        timeoutMs
+      )) as {
+        choices?: Array<{
+          message?: {
+            content?: string | Array<{ type?: string; text?: string }>;
+            reasoning_content?: string;
+          };
+        }>;
       };
-    }>;
-  };
 
-  const rawContent = data.choices?.[0]?.message?.content;
-  let text = '';
-  if (typeof rawContent === 'string') {
-    text = rawContent.trim();
-  } else if (Array.isArray(rawContent)) {
-    text = rawContent
-      .map((part) => part.text ?? '')
-      .join('\n')
-      .trim();
+      const message = data.choices?.[0]?.message;
+      const rawContent = message?.content;
+      let text = '';
+      if (typeof rawContent === 'string') {
+        text = rawContent.trim();
+      } else if (Array.isArray(rawContent)) {
+        text = rawContent
+          .map((part) => part.text ?? '')
+          .join('\n')
+          .trim();
+      }
+
+      if (!text && typeof message?.reasoning_content === 'string') {
+        text = message.reasoning_content.trim();
+      }
+
+      if (!text) {
+        throw new Error(`智谱 ${model} 返回内容为空，请重新拍摄一张清晰的食物照片重试`);
+      }
+      return { text, modelUsed: model };
+    } catch (err) {
+      lastError = err;
+      const hasNextCandidate = i < ZHIPU_FALLBACK_MODELS.length - 1;
+      if (hasNextCandidate && shouldRetryNextModel(err)) {
+        continue;
+      }
+      throw err;
+    }
   }
 
-  if (!text) {
-    throw new Error('智谱 GLM-4V-Flash 返回内容为空，请重新拍摄一张清晰的食物照片重试');
-  }
-  return text;
+  throw lastError instanceof Error
+    ? lastError
+    : new Error('智谱免费视觉模型调用失败，请稍后重试');
 }
 
 // ==================== Offline Local Chinese Natural-Language Meal Parser ====================
@@ -793,14 +907,14 @@ export async function analyzeMealPhoto(
     ? `请识别这张餐食照片中的所有食物并估算热量和营养成分。用户补充说明：「${hint.trim()}」。仅输出 JSON。`
     : '请识别这张餐食照片中的所有食物并估算热量和营养成分，按中餐常见餐具和分量判断克重与用油量。仅输出 JSON。';
 
-  const rawText = await callZhipuGLM(config, VISION_SYSTEM_PROMPT, userPrompt, imageDataUrl);
+  const { text: rawText } = await callZhipuGLM(config, VISION_SYSTEM_PROMPT, userPrompt, imageDataUrl);
   const parsed = extractJsonObject(rawText);
   return normalizeAnalysisResult(parsed);
 }
 
 /**
  * Refines an existing meal analysis using natural-language user correction
- * via built-in Zhipu GLM-4V-Flash.
+ * via built-in Zhipu GLM-4.6V-Flash (with automatic model fallback).
  */
 export async function refineMealAnalysis(
   current: AIAnalysisResult,
@@ -836,14 +950,19 @@ export async function refineMealAnalysis(
 
   const userPrompt = `当前识别结果 JSON：\n${JSON.stringify(currentCompact, null, 2)}\n\n用户的修正说明：「${trimmed}」\n\n请根据用户的修正说明重新计算并输出更新后的完整 JSON。`;
 
-  const rawText = await callZhipuGLM(config, REFINE_SYSTEM_PROMPT, userPrompt, imageDataUrl);
+  const { text: rawText } = await callZhipuGLM(
+    config,
+    REFINE_SYSTEM_PROMPT,
+    userPrompt,
+    imageDataUrl
+  );
   const parsed = extractJsonObject(rawText);
   return normalizeAnalysisResult(parsed);
 }
 
 /**
  * Parses a natural-language Chinese meal description into structured dishes.
- * Uses built-in Zhipu GLM-4V-Flash when an API key is configured, and gracefully
+ * Uses built-in Zhipu GLM-4.6V-Flash when an API key is configured, and gracefully
  * falls back to the local 144-food Chinese parser offline when no key is set.
  */
 export async function parseMealFromText(
@@ -863,13 +982,14 @@ export async function parseMealFromText(
 
   const userPrompt = `用户餐食描述：「${trimmed}」\n请拆分为各道菜品并估算分量、热量与宏量营养素。仅输出 JSON。`;
 
-  const rawText = await callZhipuGLM(config, TEXT_PARSE_SYSTEM_PROMPT, userPrompt);
+  const { text: rawText } = await callZhipuGLM(config, TEXT_PARSE_SYSTEM_PROMPT, userPrompt);
   const parsed = extractJsonObject(rawText);
   return normalizeAnalysisResult(parsed);
 }
 
 /**
- * Tests connectivity and API credentials for built-in Zhipu GLM-4V-Flash.
+ * Tests connectivity and API credentials for built-in Zhipu GLM-4.6V-Flash
+ * (with automatic fallback across ZHIPU_FALLBACK_MODELS).
  */
 export async function testAIConnection(
   config: AIConfig
@@ -884,7 +1004,7 @@ export async function testAIConnection(
 
   const start = performance.now();
   try {
-    await callZhipuGLM(
+    const { modelUsed } = await callZhipuGLM(
       config,
       'You are a connectivity test endpoint. Reply strictly with {"status":"ok"}.',
       'Reply {"status":"ok"}',
@@ -894,7 +1014,7 @@ export async function testAIConnection(
     const latencyMs = Math.round(performance.now() - start);
     return {
       ok: true,
-      message: `智谱 GLM-4V-Flash 连接成功！响应耗时 ${latencyMs}ms`,
+      message: `智谱 ${modelUsed} 连接成功！响应耗时 ${latencyMs}ms`,
       latencyMs,
     };
   } catch (err) {

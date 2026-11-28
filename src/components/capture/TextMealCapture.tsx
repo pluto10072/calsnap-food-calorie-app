@@ -57,7 +57,7 @@ const TextMealCapture: React.FC<TextMealCaptureProps> = ({ onParsed }) => {
         <Sparkles className="w-3.5 h-3.5 shrink-0 text-[var(--emerald)]" />
         <span>
           {hasApiKey
-            ? '使用 智谱 GLM-4V-Flash AI 智能拆分菜品与中式分量'
+            ? '使用 智谱 GLM-4.6V-Flash AI 智能拆分菜品与中式分量'
             : '内置 144+ 中餐食库本地极速解析（免 Key 离线可用）'}
         </span>
       </div>

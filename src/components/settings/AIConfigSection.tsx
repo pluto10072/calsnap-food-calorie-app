@@ -14,18 +14,17 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { testAIConnection } from '../../services/aiVision';
+import { ZHIPU_DEFAULT_BASE_URL, ZHIPU_DEFAULT_MODEL } from '../../services/nutritionCalc';
 import type { AIConfig } from '../../types';
 
-const ZHIPU_BASE_URL = 'https://open.bigmodel.cn/api/paas/v4';
-const ZHIPU_MODEL = 'glm-4v-flash';
-const ZHIPU_KEY_URL = 'https://open.bigmodel.cn/usercenter/apikeys';
+const ZHIPU_KEY_URL = 'https://www.bigmodel.cn/usercenter/proj-mgmt/apikeys';
 
 function buildZhipuConfig(apiKey: string): AIConfig {
   return {
     provider: 'zhipu',
     apiKey: apiKey.trim(),
-    baseUrl: ZHIPU_BASE_URL,
-    model: ZHIPU_MODEL,
+    baseUrl: ZHIPU_DEFAULT_BASE_URL,
+    model: ZHIPU_DEFAULT_MODEL,
     proxyUrl: '',
   };
 }
@@ -116,7 +115,7 @@ const AIConfigSection: React.FC = () => {
       </div>
 
       <div className="card-surface rounded-[24px] p-4 space-y-4">
-        {/* Built-in Zhipu GLM-4V-Flash Header + Quick Link */}
+        {/* Built-in Zhipu GLM-4.6V-Flash Header + Quick Link */}
         <div
           className="rounded-2xl p-3.5 space-y-2.5"
           style={{
@@ -133,12 +132,12 @@ const AIConfigSection: React.FC = () => {
               }}
             >
               <Sparkles className="w-3.5 h-3.5 shrink-0" />
-              <span>已内置智谱 GLM-4V-Flash · 国内直连免费</span>
+              <span>已内置智谱 GLM-4.6V-Flash · 国内直连免费</span>
             </span>
           </div>
 
           <p className="text-[12.5px] leading-relaxed text-[var(--text-secondary)]">
-            登录智谱开放平台 → 新建并复制 API Key → 粘贴到下方保存即可，调用完全免费，密钥仅存本地手机。
+            登录智谱开放平台 → 控制台「API Keys」点「添加新的 API Key」→ 复制粘贴到下方保存即可（平台通用 Key，无需单独选模型，免费视觉模型自动调用）。
           </p>
 
           <a

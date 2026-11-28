@@ -51,11 +51,11 @@ git push -u origin main
 
 ---
 
-## 智谱 AI 拍照识图配置（已内置 `glm-4v-flash`）
+## 智谱 AI 拍照识图配置（已内置 `glm-4.6v-flash`）
 
-应用已直接内置 **智谱 AI `glm-4v-flash`**（国内直连、免费调用），无需切换模型或填写接口地址：
+应用已直接内置 **智谱 AI `GLM-4.6V-Flash`（`glm-4.6v-flash`）**（国内直连、免费调用），无需切换模型或填写接口地址：
 
-- **推荐方式（应用内填写，安全通用）**：安装好 App 后，打开 **「我的 → 智谱 AI 拍照识图」**，前往 [智谱开放平台](https://open.bigmodel.cn/usercenter/apikeys) 免费创建一个 API Key，粘贴保存即可拍照识图（密钥仅存储在你自己的手机本地）。
+- **推荐方式（应用内填写，安全通用）**：安装好 App 后，打开 **「我的 → 智谱 AI 拍照识图」**，前往 [智谱开放平台 API Keys 控制台](https://www.bigmodel.cn/usercenter/proj-mgmt/apikeys) 点击 **「添加新的 API Key」** 创建一个**平台通用 API Key**（无需在网站单独选择模型，应用会自动调用免费视觉模型 `glm-4.6v-flash`），复制粘贴到 App 保存即可拍照识图（密钥仅存储在你自己的手机本地）。
 - **可选方式（仅限私有仓库：构建期预置默认 Key）**：如果你在自己的 **私有（Private）GitHub 仓库** 中为自用打包，可在仓库 **Settings → Secrets and variables → Actions** 中新增 Secret `VITE_ZHIPU_API_KEY`，云端编译时会自动将其注入前端构建产物，装好即可免填开箱使用。
   > ⚠️ **安全警告**：**切勿**在公开仓库（Public Repo）或公开发布的 GitHub Release 安装包中注入个人 `VITE_ZHIPU_API_KEY`！打包进 APK/IPA 的前端环境变量可被他人从安装包静态提取，导致你的个人 API Key 泄露或被盗刷。公开分发时请务必留空该 Secret，由用户在 App 设置页自行填入免费 Key。
 

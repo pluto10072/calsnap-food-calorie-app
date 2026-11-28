@@ -273,7 +273,8 @@ export async function loadInitialData(): Promise<InitialAppData> {
   const sortedWeights = [...weights].sort((a, b) => a.date.localeCompare(b.date));
   const sortedWaters = [...waters].sort((a, b) => a.date.localeCompare(b.date));
 
-  // Normalize/migrate any legacy saved aiConfig (e.g. old 'demo' or other providers) to built-in Zhipu GLM-4V-Flash
+  // Normalize/migrate any saved aiConfig (including legacy 'demo' or old 'glm-4v-flash'/empty model)
+  // to built-in Zhipu GLM-4.6V-Flash while preserving any valid saved Zhipu API key.
   const preservedZhipuKey =
     savedAIConfig?.provider === 'zhipu' && savedAIConfig.apiKey?.trim()
       ? savedAIConfig.apiKey.trim()

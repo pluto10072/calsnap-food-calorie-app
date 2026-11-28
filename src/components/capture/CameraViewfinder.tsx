@@ -310,7 +310,7 @@ const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
               style={{ backgroundColor: 'var(--emerald)' }}
             />
             <span className="text-[12.5px] font-semibold text-[var(--text)] truncate">
-              智谱 GLM-4V-Flash · 已就绪
+              智谱 GLM-4.6V-Flash · 已就绪
             </span>
           </div>
           <button
@@ -346,7 +346,7 @@ const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
                 还差一步：填入免费智谱 API Key 即可拍照识图
               </p>
               <p className="text-[12px] text-[var(--text-secondary)] mt-1 leading-relaxed">
-                已内置免费智谱 GLM-4V-Flash 模型，国内直连无需订阅；不填 Key 也可直接用上方「搜食物」和「一句话记」。
+                已内置免费智谱 GLM-4.6V-Flash 模型，国内直连无需订阅；不填 Key 也可直接用上方「搜食物」和「一句话记」。
               </p>
             </div>
           </div>
@@ -472,7 +472,7 @@ const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
               </p>
               <p className="text-[12px] text-white/65 mt-1.5 leading-relaxed max-w-[260px]">
                 {!hasApiKey
-                  ? '俯拍整份餐盘与主食，智谱 GLM-4V-Flash 自动拆解每道中餐菜品与热量'
+                  ? '俯拍整份餐盘与主食，智谱 GLM-4.6V-Flash 自动拆解每道中餐菜品与热量'
                   : isNative
                     ? '调用手机原生高清相机俯拍餐盘，AI 自动拆解每道中餐菜品与份量'
                     : cameraReason || '俯拍整份餐盘与主食，AI 自动拆分每道中餐菜品并估算热量'}
