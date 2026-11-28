@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeftRight,
   Check,
   Minus,
   Plus,
@@ -18,6 +19,8 @@ import {
   recalculateDishItem,
   recalculateMealTotals,
 } from '../../services/nutritionCalc';
+import NumericInput from '../common/NumericInput';
+import DishEditModal from '../capture/DishEditModal';
 
 const MULTIPLIER_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
@@ -48,6 +51,7 @@ export const MealDetailModal: React.FC = () => {
   const [foodQuery, setFoodQuery] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [editingDish, setEditingDish] = useState<DishItem | null>(null);
 
   // Sync local editable draft whenever a meal is opened
   useEffect(() => {
@@ -59,6 +63,7 @@ export const MealDetailModal: React.FC = () => {
     setFoodQuery('');
     setConfirmDelete(false);
     setIsSaving(false);
+    setEditingDish(null);
   }, [editingMeal]);
 
   // Lock background scroll & handle Escape key while modal is visible
@@ -68,7 +73,7 @@ export const MealDetailModal: React.FC = () => {
     document.body.style.overflow = 'hidden';
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
+      if (e.key === 'Escape' && !editingDish) {
         setEditingMeal(null);
       }
     };
@@ -78,7 +83,7 @@ export const MealDetailModal: React.FC = () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [editingMeal, setEditingMeal]);
+  }, [editingDish, editingMeal, setEditingMeal]);
 
   const allFoods = useMemo<FoodDBItem[]>(
     () => [...customFoods, ...CHINESE_FOODS],
@@ -151,6 +156,38 @@ export const MealDetailModal: React.FC = () => {
     );
   };
 
+  const handleSetGrams = (dishId: string, grams: number) => {
+    if (!Number.isFinite(grams) || grams <= 0) return;
+    const targetGrams = Math.max(1, Math.min(3000, Math.round(grams)));
+    setItems((prev) =>
+      prev.map((dish) => {
+        if (dish.id !== dishId) return dish;
+        const safeBase = Math.max(1, dish.baseGrams || dish.portionGrams || 100);
+        const nextMultiplier = Math.min(10, Math.max(0.1, targetGrams / safeBase));
+        const recalculated = recalculateDishItem({ ...dish, multiplier: nextMultiplier });
+        const clampedTarget = Math.min(
+          Math.floor(safeBase * 10),
+          Math.max(Math.ceil(safeBase * 0.1), targetGrams)
+        );
+        return {
+          ...recalculated,
+          portionGrams: clampedTarget,
+        };
+      })
+    );
+  };
+
+  const handleReplaceDish = (updatedDish: DishItem) => {
+    if (!editingDish) return;
+    const targetId = editingDish.id;
+    setItems((prev) =>
+      prev.map((dish) => (dish.id === targetId ? recalculateDishItem(updatedDish) : dish))
+    );
+    setEditingDish(null);
+    triggerHaptic(8);
+    showToast(`已更新为「${updatedDish.name}」`, 'success');
+  };
+
   const handleOilChange = (dishId: string, oilLevel: CookingOilLevel) => {
     triggerHaptic(6);
     setItems((prev) =>
@@ -217,6 +254,7 @@ export const MealDetailModal: React.FC = () => {
   };
 
   return (
+    <>
     <div
       role="dialog"
       aria-modal="true"
@@ -575,27 +613,47 @@ export const MealDetailModal: React.FC = () => {
                 </p>
               </div>
             ) : (
-              items.map((dish) => (
+              items.map((dish) => {
+                const safeBase = Math.max(1, dish.baseGrams || dish.portionGrams || 100);
+                const minGrams = Math.max(5, Math.ceil(safeBase * 0.1));
+                const maxGrams = Math.min(3000, Math.floor(safeBase * 10));
+
+                return (
                 <div
                   key={dish.id}
                   className="card-surface rounded-[20px] p-3.5 space-y-3"
                 >
                   {/* Dish header */}
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <h4 className="text-[14px] font-bold text-[var(--text)] truncate">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic(6);
+                            setEditingDish(dish);
+                          }}
+                          className="press-scale text-left text-[14px] font-bold text-[var(--text)] truncate max-w-full hover:opacity-80"
+                          title="点击更换食材或编辑营养"
+                        >
                           {dish.name}
-                        </h4>
-                        <span
-                          className="shrink-0 text-[11px] font-medium tabular-nums rounded-full px-2 py-0.5"
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            triggerHaptic(6);
+                            setEditingDish(dish);
+                          }}
+                          className="press-scale shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold"
                           style={{
-                            backgroundColor: 'var(--surface-subtle)',
-                            color: 'var(--text-secondary)',
+                            backgroundColor:
+                              'color-mix(in srgb, var(--emerald) 14%, transparent)',
+                            color: 'var(--emerald)',
                           }}
                         >
-                          {dish.portionGrams}g
-                        </span>
+                          <ArrowLeftRight className="w-2.5 h-2.5" strokeWidth={2.4} />
+                          <span>换食材</span>
+                        </button>
                       </div>
                       <p className="mt-1 text-[11px] tabular-nums text-[var(--text-secondary)]">
                         蛋白 {dish.protein}g · 碳水 {dish.carbs}g · 脂肪 {dish.fat}g
@@ -649,7 +707,7 @@ export const MealDetailModal: React.FC = () => {
                     })}
                   </div>
 
-                  {/* Grams Stepper + Chinese Cooking Oil Toggle */}
+                  {/* Grams Stepper (with direct NumericInput) + Chinese Cooking Oil Toggle */}
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     {/* Grams Stepper */}
                     <div
@@ -662,7 +720,7 @@ export const MealDetailModal: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => handleStepGrams(dish.id, -15)}
-                        disabled={dish.portionGrams <= 10}
+                        disabled={dish.portionGrams <= minGrams}
                         aria-label="减少克重"
                         className="press-scale w-7 h-7 rounded-full flex items-center justify-center disabled:opacity-35"
                         style={{
@@ -672,14 +730,27 @@ export const MealDetailModal: React.FC = () => {
                       >
                         <Minus className="w-3.5 h-3.5" />
                       </button>
-                      <span className="px-2 text-[12px] font-semibold tabular-nums text-[var(--text)] min-w-[48px] text-center">
-                        {dish.portionGrams}g
-                      </span>
+                      <div className="inline-flex items-center justify-center px-1">
+                        <NumericInput
+                          value={dish.portionGrams}
+                          onValueChange={(next) => handleSetGrams(dish.id, next)}
+                          allowDecimal={false}
+                          min={minGrams}
+                          max={maxGrams}
+                          fallbackOnEmpty={dish.portionGrams}
+                          aria-label={`${dish.name} 克重`}
+                          className="w-[44px] bg-transparent text-center text-[12px] font-semibold tabular-nums text-[var(--text)] outline-none"
+                        />
+                        <span className="text-[11px] font-medium text-[var(--text-tertiary)] -ml-0.5 pr-1">
+                          g
+                        </span>
+                      </div>
                       <button
                         type="button"
                         onClick={() => handleStepGrams(dish.id, 15)}
+                        disabled={dish.portionGrams >= maxGrams}
                         aria-label="增加克重"
-                        className="press-scale w-7 h-7 rounded-full flex items-center justify-center"
+                        className="press-scale w-7 h-7 rounded-full flex items-center justify-center disabled:opacity-35"
                         style={{
                           backgroundColor: 'var(--surface)',
                           color: 'var(--text)',
@@ -729,7 +800,8 @@ export const MealDetailModal: React.FC = () => {
                     </div>
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
@@ -803,6 +875,15 @@ export const MealDetailModal: React.FC = () => {
         </div>
       </div>
     </div>
+
+    {editingDish && (
+      <DishEditModal
+        dish={editingDish}
+        onSave={handleReplaceDish}
+        onClose={() => setEditingDish(null)}
+      />
+    )}
+    </>
   );
 };
 

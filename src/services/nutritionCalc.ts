@@ -42,21 +42,21 @@ export const AI_PROVIDER_PRESETS: Record<AIProviderId, AIProviderPreset> = {
     defaultModel: 'demo-cn-v1',
     suggestedModels: ['demo-cn-v1'],
     setupHint:
-      '无需联网与 API Key，拍照会返回真实感中餐示例，文字记餐使用内置 140+ 中餐词库解析。随时可切换为免费 Gemini 或智谱 GLM-4V-Flash 开启真实 AI 识图。',
+      '无需联网与 API Key，拍照会返回真实感中餐示例，文字记餐使用内置 160+ 中餐词库解析。随时可切换为免费 Gemini 或智谱 GLM-4V-Flash 开启真实 AI 识图。',
     corsFriendly: true,
   },
   zhipu: {
     id: 'zhipu',
-    name: '智谱 AI（GLM-4.6V-Flash 免费）',
+    name: '智谱 AI（GLM-4V-Flash 免费）',
     shortName: '智谱 GLM',
     badge: '国内直连 · 永久免费模型',
     isFreeTier: true,
     requiresApiKey: true,
     defaultBaseUrl: 'https://open.bigmodel.cn/api/paas/v4',
-    defaultModel: 'glm-4.6v-flash',
-    suggestedModels: ['glm-4.6v-flash', 'glm-4.1v-thinking-flash', 'glm-4v-flash'],
+    defaultModel: 'glm-4v-flash',
+    suggestedModels: ['glm-4v-flash', 'glm-4.6v-flash', 'glm-4.1v-thinking-flash'],
     setupHint:
-      '国内网络直连首选！前往智谱开放平台控制台（bigmodel.cn）新建通用 API Key 粘贴即可，内置免费 GLM-4.6V-Flash 视觉模型自动调用，中餐菜名识别精准。',
+      '国内网络直连首选！前往智谱开放平台控制台（bigmodel.cn）新建通用 API Key 粘贴即可，内置免费 GLM-4V-Flash / GLM-4.6V-Flash 三模型自动故障转移，极速稳定且中餐菜名识别精准。',
     docsUrl: 'https://www.bigmodel.cn/usercenter/proj-mgmt/apikeys',
     placeholderKey: '粘贴智谱 API Key（形如 xxxxx.yyyyy）',
     corsFriendly: true,
@@ -147,13 +147,13 @@ export const DEFAULT_PROFILE: UserProfile = {
   onboarded: false,
 };
 
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.3.0';
 export const ZHIPU_DEFAULT_BASE_URL = 'https://open.bigmodel.cn/api/paas/v4';
-export const ZHIPU_DEFAULT_MODEL = 'glm-4.6v-flash';
+export const ZHIPU_DEFAULT_MODEL = 'glm-4v-flash';
 export const ZHIPU_FALLBACK_MODELS = [
+  'glm-4v-flash',
   'glm-4.6v-flash',
   'glm-4.1v-thinking-flash',
-  'glm-4v-flash',
 ] as const;
 
 export const DEFAULT_AI_CONFIG: AIConfig = {

@@ -18,6 +18,7 @@ import {
   GOAL_MODE_LABELS,
 } from '../../services/nutritionCalc';
 import type { ActivityLevel, Gender, GoalMode, UserProfile } from '../../types';
+import { NumericInput } from '../common/NumericInput';
 
 const ACTIVITY_OPTIONS: ActivityLevel[] = [
   'sedentary',
@@ -280,27 +281,26 @@ const ProfileGoalSection: React.FC = () => {
             {/* Body Metrics Grid */}
             <div className="grid grid-cols-2 gap-3">
               {[
-                { key: 'age' as const, label: '年龄（岁）', step: 1 },
-                { key: 'heightCm' as const, label: '身高（cm）', step: 1 },
-                { key: 'weightKg' as const, label: '当前体重（kg）', step: 0.1 },
-                { key: 'targetWeightKg' as const, label: '目标体重（kg）', step: 0.1 },
+                { key: 'age' as const, label: '年龄（岁）', allowDecimal: false, min: 12, max: 95 },
+                { key: 'heightCm' as const, label: '身高（cm）', allowDecimal: false, min: 120, max: 230 },
+                { key: 'weightKg' as const, label: '当前体重（kg）', allowDecimal: true, min: 30, max: 220 },
+                { key: 'targetWeightKg' as const, label: '目标体重（kg）', allowDecimal: true, min: 30, max: 220 },
               ].map((field) => (
                 <div key={field.key} className="space-y-1.5">
                   <label className="block text-[12px] font-medium text-[var(--text-secondary)]">
                     {field.label}
                   </label>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    step={field.step}
+                  <NumericInput
                     value={draft[field.key]}
-                    onChange={(e) => {
-                      const val = parseFloat(e.target.value);
-                      setDraft({
-                        ...draft,
-                        [field.key]: Number.isFinite(val) ? val : 0,
-                      });
-                    }}
+                    allowDecimal={field.allowDecimal}
+                    min={field.min}
+                    max={field.max}
+                    onValueChange={(val) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        [field.key]: val,
+                      }))
+                    }
                     className="w-full min-h-[44px] rounded-xl px-3.5 text-[14.5px] font-semibold tabular-nums outline-none"
                     style={{
                       backgroundColor: 'var(--surface-subtle)',
@@ -406,12 +406,13 @@ const ProfileGoalSection: React.FC = () => {
                   <label className="text-[11.5px] text-[var(--text-secondary)]">
                     每日热量预算 (kcal)
                   </label>
-                  <input
-                    type="number"
-                    inputMode="numeric"
+                  <NumericInput
                     value={draft.dailyCalories}
-                    onChange={(e) =>
-                      setDraft({ ...draft, dailyCalories: parseInt(e.target.value, 10) || 0 })
+                    allowDecimal={false}
+                    min={800}
+                    max={6000}
+                    onValueChange={(val) =>
+                      setDraft((prev) => ({ ...prev, dailyCalories: val }))
                     }
                     className="w-full min-h-[44px] rounded-xl px-3.5 text-[15px] font-bold tabular-nums outline-none"
                     style={{
@@ -423,10 +424,10 @@ const ProfileGoalSection: React.FC = () => {
                 </div>
 
                 {[
-                  { key: 'dailyProtein' as const, label: '蛋白质 (g)', dot: 'var(--protein)' },
-                  { key: 'dailyCarbs' as const, label: '碳水 (g)', dot: 'var(--carbs)' },
-                  { key: 'dailyFat' as const, label: '脂肪 (g)', dot: 'var(--fat)' },
-                  { key: 'dailyWaterMl' as const, label: '饮水目标 (ml)', dot: 'var(--water)' },
+                  { key: 'dailyProtein' as const, label: '蛋白质 (g)', dot: 'var(--protein)', min: 20, max: 400 },
+                  { key: 'dailyCarbs' as const, label: '碳水 (g)', dot: 'var(--carbs)', min: 20, max: 800 },
+                  { key: 'dailyFat' as const, label: '脂肪 (g)', dot: 'var(--fat)', min: 15, max: 250 },
+                  { key: 'dailyWaterMl' as const, label: '饮水目标 (ml)', dot: 'var(--water)', min: 800, max: 6000 },
                 ].map((f) => (
                   <div key={f.key} className="space-y-1">
                     <label className="flex items-center gap-1.5 text-[11.5px] text-[var(--text-secondary)]">
@@ -440,12 +441,13 @@ const ProfileGoalSection: React.FC = () => {
                       )}
                       <span>{f.label}</span>
                     </label>
-                    <input
-                      type="number"
-                      inputMode="numeric"
+                    <NumericInput
                       value={draft[f.key]}
-                      onChange={(e) =>
-                        setDraft({ ...draft, [f.key]: parseInt(e.target.value, 10) || 0 })
+                      allowDecimal={false}
+                      min={f.min}
+                      max={f.max}
+                      onValueChange={(val) =>
+                        setDraft((prev) => ({ ...prev, [f.key]: val }))
                       }
                       className="w-full min-h-[42px] rounded-xl px-3 text-[14px] font-semibold tabular-nums outline-none"
                       style={{

@@ -10,6 +10,7 @@ import {
   suggestMealTypeByTime,
 } from '../../services/nutritionCalc';
 import type { CookingOilLevel, FoodDBItem, MealRecord, MealType } from '../../types';
+import { NumericInput } from '../common/NumericInput';
 
 interface QuickLogFoodSheetProps {
   food: FoodDBItem | null;
@@ -320,17 +321,18 @@ const QuickLogFoodSheet: React.FC<QuickLogFoodSheetProps> = ({ food, onClose }) 
                   <Minus className="w-3.5 h-3.5" />
                 </button>
                 <div className="flex items-center px-1.5">
-                  <input
-                    type="number"
-                    inputMode="numeric"
+                  <NumericInput
+                    value={grams}
+                    allowDecimal={false}
                     min={5}
                     max={2000}
-                    value={grams}
-                    onChange={(e) => {
-                      const val = Math.max(5, Math.min(2000, parseInt(e.target.value, 10) || 5));
-                      setGrams(val);
-                      setPortionLabel(`${val}g`);
+                    fallbackOnEmpty={food.defaultPortion.grams}
+                    onValueChange={(val) => {
+                      const safe = Math.max(5, Math.min(2000, Math.round(val)));
+                      setGrams(safe);
+                      setPortionLabel(`${safe}g`);
                     }}
+                    aria-label="精确克重"
                     className="w-14 text-center bg-transparent text-[14px] font-bold tabular-nums outline-none text-[var(--text)]"
                   />
                   <span className="text-[12px] text-[var(--text-tertiary)]">g</span>

@@ -3,6 +3,7 @@ import { Check, Loader2, X } from 'lucide-react';
 import { FOOD_CATEGORY_LABELS } from '../../data/chineseFoods';
 import { useApp } from '../../context/AppContext';
 import type { CookingOilLevel, FoodCategory, FoodDBItem } from '../../types';
+import { sanitizeNumericDraft } from '../common/NumericInput';
 
 interface AddCustomFoodModalProps {
   isOpen: boolean;
@@ -280,12 +281,11 @@ const AddCustomFoodModal: React.FC<AddCustomFoodModalProps> = ({ isOpen, onClose
                   单份克重 (g / ml)
                 </label>
                 <input
-                  type="number"
-                  inputMode="decimal"
-                  min={1}
-                  max={2000}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
                   value={unitGrams}
-                  onChange={(e) => setUnitGrams(e.target.value)}
+                  onChange={(e) => setUnitGrams(sanitizeNumericDraft(e.target.value, false))}
                   placeholder="150"
                   className="w-full min-h-[44px] rounded-2xl px-3.5 text-[14px] tabular-nums outline-none"
                   style={{
@@ -340,13 +340,12 @@ const AddCustomFoodModal: React.FC<AddCustomFoodModalProps> = ({ isOpen, onClose
                   热量 (kcal) *
                 </label>
                 <input
-                  type="number"
+                  type="text"
                   inputMode="decimal"
-                  min={0}
-                  step="any"
+                  autoComplete="off"
                   value={calories}
                   onChange={(e) => {
-                    setCalories(e.target.value);
+                    setCalories(sanitizeNumericDraft(e.target.value, true));
                     if (error) setError(null);
                   }}
                   placeholder={basis === 'per100g' ? '例如：165' : '例如：248'}
@@ -374,12 +373,11 @@ const AddCustomFoodModal: React.FC<AddCustomFoodModalProps> = ({ isOpen, onClose
                     <span>{field.label}</span>
                   </label>
                   <input
-                    type="number"
+                    type="text"
                     inputMode="decimal"
-                    min={0}
-                    step="any"
+                    autoComplete="off"
                     value={field.val}
-                    onChange={(e) => field.set(e.target.value)}
+                    onChange={(e) => field.set(sanitizeNumericDraft(e.target.value, true))}
                     placeholder="0"
                     className="w-full min-h-[44px] rounded-2xl px-3.5 text-[14.5px] font-semibold tabular-nums outline-none"
                     style={{

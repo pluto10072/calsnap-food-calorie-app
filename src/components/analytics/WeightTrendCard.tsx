@@ -2,6 +2,7 @@ import React, { useEffect, useId, useMemo, useState } from 'react';
 import { Check, Scale, TrendingDown, TrendingUp } from 'lucide-react';
 import type { ToastVariant, UserProfile, WeightEntry } from '../../types';
 import { getLocalDateStr } from '../../services/nutritionCalc';
+import NumericInput from '../common/NumericInput';
 
 interface WeightTrendCardProps {
   weights: WeightEntry[];
@@ -48,14 +49,14 @@ export const WeightTrendCard: React.FC<WeightTrendCardProps> = ({
   const latestEntry = recentWeights[recentWeights.length - 1] ?? null;
   const currentWeight = latestEntry ? latestEntry.weightKg : profile.weightKg;
 
-  const [inputValue, setInputValue] = useState<string>(String(currentWeight));
+  const [inputValue, setInputValue] = useState<number>(currentWeight);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState<number>(
     Math.max(0, recentWeights.length - 1)
   );
 
   useEffect(() => {
-    setInputValue(String(currentWeight));
+    setInputValue(currentWeight);
   }, [currentWeight]);
 
   useEffect(() => {
@@ -72,14 +73,13 @@ export const WeightTrendCard: React.FC<WeightTrendCardProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const parsed = parseFloat(inputValue);
-    if (!Number.isFinite(parsed) || parsed < 25 || parsed > 250) {
+    if (!Number.isFinite(inputValue) || inputValue < 25 || inputValue > 250) {
       onToast('请输入合理体重（25 – 250 kg）', 'error');
       return;
     }
     setIsSubmitting(true);
     try {
-      const rounded = Math.round(parsed * 10) / 10;
+      const rounded = Math.round(inputValue * 10) / 10;
       await onLogWeight(rounded, getLocalDateStr());
       onToast(`已记录今日体重 ${rounded.toFixed(1)} kg`, 'success');
     } catch {
@@ -254,14 +254,13 @@ export const WeightTrendCard: React.FC<WeightTrendCardProps> = ({
             border: '1px solid var(--border)',
           }}
         >
-          <input
-            type="number"
-            inputMode="decimal"
-            step="0.1"
-            min="25"
-            max="250"
+          <NumericInput
+            allowDecimal
+            min={25}
+            max={250}
+            fallbackOnEmpty={currentWeight}
             value={inputValue}
-            onChange={(e) => setInputValue(e.target.value)}
+            onValueChange={setInputValue}
             aria-label="输入今日体重（kg）"
             placeholder="输入今日体重"
             className="w-full bg-transparent text-[14px] font-semibold tabular-nums text-[var(--text)] outline-none"

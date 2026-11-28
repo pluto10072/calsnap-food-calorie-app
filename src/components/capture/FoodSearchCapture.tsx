@@ -28,6 +28,7 @@ import type {
   FoodCategory,
   FoodDBItem,
 } from '../../types';
+import { NumericInput } from '../common/NumericInput';
 
 interface FoodSearchCaptureProps {
   onReviewBasket: (result: AIAnalysisResult) => void;
@@ -270,17 +271,18 @@ const FoodSearchCapture: React.FC<FoodSearchCaptureProps> = ({
             >
               <span className="text-[12px] text-[var(--text-secondary)]">克重</span>
               <div className="flex items-center gap-1">
-                <input
-                  type="number"
-                  inputMode="numeric"
+                <NumericInput
+                  value={grams}
+                  allowDecimal={false}
                   min={5}
                   max={2000}
-                  value={grams}
-                  onChange={(e) => {
-                    const v = Math.max(5, Math.min(2000, parseInt(e.target.value, 10) || 0));
-                    setGrams(v);
-                    setPortionLabel(`${v}g`);
+                  fallbackOnEmpty={selectedFood.defaultPortion.grams}
+                  onValueChange={(v) => {
+                    const safe = Math.max(5, Math.min(2000, Math.round(v)));
+                    setGrams(safe);
+                    setPortionLabel(`${safe}g`);
                   }}
+                  aria-label="克重"
                   className="w-16 text-right bg-transparent text-[14px] font-semibold tabular-nums outline-none text-[var(--text)]"
                 />
                 <span className="text-[12px] text-[var(--text-tertiary)]">g</span>

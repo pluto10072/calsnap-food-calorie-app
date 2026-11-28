@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowLeftRight,
   Check,
   ChevronRight,
   Flame,
@@ -35,6 +36,8 @@ import type {
   MealRecord,
   MealType,
 } from '../../types';
+import { NumericInput } from '../common/NumericInput';
+import DishEditModal from './DishEditModal';
 
 interface MealReviewEditorProps {
   initialAnalysis: AIAnalysisResult;
@@ -99,6 +102,9 @@ const MealReviewEditor: React.FC<MealReviewEditorProps> = ({
   // Add missed dish inline drawer
   const [showAddDish, setShowAddDish] = useState(false);
   const [addSearchQuery, setAddSearchQuery] = useState('');
+
+  // Per-dish ingredient replacement & nutrition edit modal
+  const [editingDish, setEditingDish] = useState<DishItem | null>(null);
 
   // Fix Result (AI refinement) box
   const [showFixBox, setShowFixBox] = useState(false);
@@ -169,6 +175,11 @@ const MealReviewEditor: React.FC<MealReviewEditorProps> = ({
     triggerHaptic(8);
     setHasManualEdits(true);
     setItems((prev) => prev.filter((d) => d.id !== dishId));
+  };
+
+  const handleReplaceDish = (updated: DishItem) => {
+    setHasManualEdits(true);
+    setItems((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
   };
 
   const handleAppendFood = (food: FoodDBItem) => {
@@ -558,13 +569,35 @@ const MealReviewEditor: React.FC<MealReviewEditorProps> = ({
                 key={dish.id}
                 className="card-surface rounded-[22px] p-4 space-y-3"
               >
-                {/* Top row: dish name + kcal + delete */}
+                {/* Top row: dish name (tappable) + 换食材 + kcal + delete */}
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <h4 className="text-[15.5px] font-bold text-[var(--text)] truncate">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic(6);
+                          setEditingDish(dish);
+                        }}
+                        className="text-left text-[15.5px] font-bold text-[var(--text)] truncate max-w-full hover:underline"
+                      >
                         {dish.name}
-                      </h4>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic(6);
+                          setEditingDish(dish);
+                        }}
+                        className="press-scale shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full"
+                        style={{
+                          backgroundColor: 'color-mix(in srgb, var(--emerald) 13%, var(--surface-subtle))',
+                          color: 'var(--emerald)',
+                        }}
+                      >
+                        <ArrowLeftRight className="w-3 h-3" />
+                        <span>换食材</span>
+                      </button>
                       <span
                         className="shrink-0 text-[11px] font-medium px-2 py-0.5 rounded-full tabular-nums"
                         style={{
@@ -646,15 +679,14 @@ const MealReviewEditor: React.FC<MealReviewEditorProps> = ({
                       <Minus className="w-3.5 h-3.5" />
                     </button>
                     <div className="flex items-center px-1">
-                      <input
-                        type="number"
-                        inputMode="numeric"
+                      <NumericInput
+                        value={dish.portionGrams}
+                        allowDecimal={false}
                         min={5}
                         max={2000}
-                        value={dish.portionGrams}
-                        onChange={(e) => {
-                          const parsed = parseInt(e.target.value, 10);
-                          if (Number.isFinite(parsed) && parsed > 0) {
+                        fallbackOnEmpty={dish.portionGrams}
+                        onValueChange={(parsed) => {
+                          if (parsed > 0) {
                             handleGramsChange(dish.id, parsed);
                           }
                         }}
@@ -829,6 +861,15 @@ const MealReviewEditor: React.FC<MealReviewEditorProps> = ({
           )}
         </button>
       </div>
+
+      {/* Per-Dish Ingredient Replacement & Nutrition Edit Modal */}
+      {editingDish && (
+        <DishEditModal
+          dish={editingDish}
+          onSave={handleReplaceDish}
+          onClose={() => setEditingDish(null)}
+        />
+      )}
     </div>
   );
 };

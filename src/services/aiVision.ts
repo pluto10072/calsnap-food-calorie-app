@@ -10,6 +10,7 @@ import {
   calculateHealthScore,
   dishFromFoodDB,
   getEffectiveApiKey,
+  OIL_LEVEL_LABELS,
   recalculateDishItem,
   recalculateMealTotals,
   ZHIPU_DEFAULT_BASE_URL,
@@ -22,76 +23,120 @@ const MISSING_KEY_ERROR =
 const ZHIPU_ENDPOINT = `${ZHIPU_DEFAULT_BASE_URL.replace(/\/+$/, '')}/chat/completions`;
 
 const VISION_SYSTEM_PROMPT = `你是「食刻 CalSnap」的专业中餐与全球饮食视觉营养师。
-请仔细识别照片中的**所有独立菜品、主食、饮品和配菜**（尤其擅长中餐多人合菜、外卖盒饭、面粉汤锅、轻食沙拉、奶茶咖啡），并估算用户眼前实际食用的分量与营养成分。
+请仔细识别照片中的**所有独立菜品、主食、饮品和配菜**（尤其擅长中餐多人合菜、外卖盒饭、面粉汤锅、焗饭盖饭、轻食沙拉、奶茶咖啡），并估算用户眼前实际食用的分量与营养成分。
 
-你必须**仅输出一个合法的 JSON 对象**（不要输出 Markdown 代码块标记，不要附加任何解释性文字），严格遵循以下结构：
+你必须**仅输出一个合法的 JSON 对象**（不要输出 Markdown 代码块标记，不要附加任何解释性文字），严格遵循以下结构（尖括号内为字段说明，严禁输出尖括号或照抄占位符）：
 {
-  "title": "本餐简短中文标题（例如：宫保鸡丁配白米饭）",
+  "title": "<本餐简短中文标题>",
   "items": [
     {
-      "name": "中文标准菜名（例如：宫保鸡丁）",
-      "englishName": "English name (optional)",
+      "name": "<中文标准菜名>",
+      "englishName": "<English name (optional)>",
       "category": "staple | home_dish | noodle_soup | meat | vegetable | drink | fruit | snack | fast_food",
-      "portionGrams": 160,
-      "portionLabel": "中式日常分量描述（例如：1小份 / 1碗 / 半盘 / 1杯）",
+      "portionGrams": <整数克重>,
+      "portionLabel": "<中式日常分量描述，如1小份/1碗/半盘/1勺/1个>",
       "oilLevel": "light | normal | heavy",
-      "calories": 280,
-      "protein": 22.5,
-      "carbs": 14.0,
-      "fat": 15.0,
-      "fiber": 1.8,
-      "confidence": 0.9,
-      "notes": "简短识别依据（如：中式炒菜含花生与烹调油）"
+      "calories": <该份实际总千卡整数>,
+      "protein": <该份实际蛋白质克数>,
+      "carbs": <该份实际碳水克数>,
+      "fat": <该份实际脂肪克数>,
+      "fiber": <该份实际膳食纤维克数>,
+      "confidence": <0到1之间的小数>,
+      "notes": "<简短视觉识别依据>"
     }
   ],
-  "healthScore": 7,
-  "aiSummary": "一句温暖鼓励且实用的中文营养点评（35-65字，指出亮点并给出一句轻量化搭配建议）"
+  "healthScore": <1到10之间的整数>,
+  "aiSummary": "<一句温暖鼓励且实用的中文营养点评，指出亮点并给出一句轻量化搭配建议>"
 }
 
 重要规则：
-1. 若照片有多个菜（如一碗米饭 + 两个炒菜 + 一杯饮品），必须拆分为多个独立 item，不要合并成一项。
-2. 中餐炒菜、川湘菜、麻辣烫、盖浇饭请结合表面油光合理评估隐形烹调油，并标注准确的 oilLevel（light=清蒸水煮少油, normal=常规家常炒菜, heavy=重油红油外卖油炸）。
-3. calories / protein / carbs / fat / fiber 必须为该份 portionGrams 对应的**实际份量总值**（不是每100g的值），数值为非负数字。
-4. healthScore 为 1-10 的整数。
-5. 如果照片中完全没有食物，items 返回空数组，并在 aiSummary 友好提示用户重新拍摄清晰的餐食照片。`;
+1. **严格按图真实估算，严禁套用固定默认数字**：所有数值字段必须输出纯 JSON 数字（不带引号、不带单位），必须根据照片中容器大小、食材种类与实际堆叠体积独立计算，严禁随意编造相同或模板化的克重与热量。
+2. **复合餐食精细拆分**：
+   - 焗饭 / 盖浇饭 / 拌饭类（如肉酱焗饭加蛋）：将主菜（如肉酱焗饭，或米饭 + 肉酱/芝士）与盖在上面的**温泉蛋 / 溏心蛋 / 煎蛋**及独立配菜分别拆出，切勿漏掉顶部的鸡蛋或芝士肉酱。
+   - 轻食 / 沙拉类：务必拆分为「混合生菜/蔬菜基底」+「顶部蛋白质主料」+「配料（如甜玉米粒、圣女果等）」+「沙拉酱/油醋汁/千岛酱」。请特别仔细区分**金枪鱼泥/吞拿鱼碎**与烤肉/牛肉/肉泥：呈浅粉褐或米褐色、细腻松散碎肉状铺在生菜沙拉顶部的通常是金枪鱼泥，而非烤肉。
+   - 多菜合照（米饭 + 炒菜 + 汤/饮品）必须拆分为多个独立 item，不要合并成一项。
+3. **用油与能量守恒**：中餐炒菜、川湘菜、麻辣烫、焗饭请结合表面油光与酱汁合理评估 oilLevel（light=清蒸水煮少油, normal=常规家常炒菜/常规沙拉拌, heavy=重油红油外卖油炸/多蛋黄酱）。每道菜的 calories / protein / carbs / fat / fiber 均为该份 portionGrams 对应的**实际份量总值**（不是每百克值），且 calories 应与 蛋白质×4 + 碳水×4 + 脂肪×9 基本一致。
+4. 如果照片中完全没有食物，items 返回空数组，并在 aiSummary 友好提示用户重新拍摄清晰的餐食照片。`;
 
 const TEXT_PARSE_SYSTEM_PROMPT = `你是「食刻 CalSnap」的中文自然语言饮食记录营养师。
-根据用户的中文餐食描述，拆分为每道独立食物，估算中式常见分量（如 1碗米饭=150g、半份=80-100g、1个鸡蛋=50g、1杯奶茶=500ml），并计算准确的热量与三大营养素。
+根据用户的中文餐食描述，拆分为每道独立食物，结合中式常见餐具分量（如常规一碗米饭、半份炒菜、单个鸡蛋、整杯饮品、一勺酱汁等）独立估算实际克重，并计算准确的热量与三大营养素。
 
-必须**仅输出合法 JSON**（不要输出 Markdown 代码块，不要附加多余文字），格式如下：
+必须**仅输出合法 JSON**（不要输出 Markdown 代码块，不要附加多余文字；尖括号为占位说明，所有数值字段输出纯数字，严禁照抄占位符或编造固定默认值），格式如下：
 {
-  "title": "简短中文餐食标题",
+  "title": "<简短中文餐食标题>",
   "items": [
     {
-      "name": "中文菜名",
+      "name": "<中文标准菜名>",
       "category": "staple | home_dish | noodle_soup | meat | vegetable | drink | fruit | snack | fast_food",
-      "portionGrams": 150,
-      "portionLabel": "1碗",
+      "portionGrams": <整数克重>,
+      "portionLabel": "<中式日常分量描述>",
       "oilLevel": "light | normal | heavy",
-      "calories": 174,
-      "protein": 3.9,
-      "carbs": 38.9,
-      "fat": 0.5,
-      "fiber": 0.5,
-      "confidence": 0.9,
-      "notes": "按常见分量估算"
+      "calories": <该份实际总千卡整数>,
+      "protein": <该份实际蛋白质克数>,
+      "carbs": <该份实际碳水克数>,
+      "fat": <该份实际脂肪克数>,
+      "fiber": <该份实际膳食纤维克数>,
+      "confidence": <0到1之间的小数>,
+      "notes": "<简短分量与营养估算说明>"
     }
   ],
-  "healthScore": 8,
-  "aiSummary": "一句温暖实用的中文营养点评（30-60字）"
-}`;
+  "healthScore": <1到10之间的整数>,
+  "aiSummary": "<一句温暖实用的中文营养点评>"
+}
+
+重要规则：
+1. calories / protein / carbs / fat / fiber 为该份 portionGrams 对应的实际总值，且 calories 与 蛋白质×4 + 碳水×4 + 脂肪×9 基本一致。
+2. 若描述中包含多种食物或配料（如焗饭加温泉蛋、沙拉加金枪鱼泥和油醋汁），请拆分为独立条目。`;
 
 const REFINE_SYSTEM_PROMPT = `你是「食刻 CalSnap」的营养修正助手。
-用户刚刚对已识别的餐食提出了文字修正意见（例如修改分量、增减菜品、替换食材、调整油量、修改做法或糖度）。
-请结合“当前识别结果 JSON”和“用户修正说明”（以及原图，如有），返回修正后的完整 JSON 对象。
+用户刚刚对已识别的餐食提出了文字修正意见（例如修改分量、增减菜品、将误识别的烤肉替换为金枪鱼泥、调整油量、修改做法或糖度）。
+请结合“当前识别结果 JSON”和“用户修正说明”（以及原图，如有），重新计算受影响菜品的真实克重、热量与蛋白质/碳水/脂肪，返回修正后的完整 JSON 对象。
 
-必须**仅输出合法 JSON**，保持相同的 schema：
+必须**仅输出合法 JSON**（不要输出 Markdown 代码块，不要附加多余文字；所有数值字段输出纯数字，严禁照抄占位符或编造默认数字），保持相同的 schema：
 {
-  "title": "更新后的中文餐食标题",
-  "items": [ ...更新后的菜品数组... ],
-  "healthScore": 8,
-  "aiSummary": "一句更新后的中文营养点评（30-60字）"
+  "title": "<更新后的中文餐食标题>",
+  "items": [
+    {
+      "name": "<中文标准菜名>",
+      "category": "staple | home_dish | noodle_soup | meat | vegetable | drink | fruit | snack | fast_food",
+      "portionGrams": <整数克重>,
+      "portionLabel": "<中式日常分量描述>",
+      "oilLevel": "light | normal | heavy",
+      "calories": <该份实际总千卡整数>,
+      "protein": <该份实际蛋白质克数>,
+      "carbs": <该份实际碳水克数>,
+      "fat": <该份实际脂肪克数>,
+      "fiber": <该份实际膳食纤维克数>,
+      "confidence": <0到1之间的小数>,
+      "notes": "<简短修正说明>"
+    }
+  ],
+  "healthScore": <1到10之间的整数>,
+  "aiSummary": "<一句更新后的中文营养点评>"
 }`;
+
+const SINGLE_DISH_SYSTEM_PROMPT = `你是「食刻 CalSnap」的精准食物营养成分计算师。
+根据用户指定的单个菜品/食材名称、确切克重与烹调用油程度，计算该确切克重对应的真实热量与三大营养素。
+
+必须**仅输出一个合法 JSON 对象**（不要输出 Markdown 代码块，不要附加解释文字；所有数值字段输出纯 JSON 数字，严禁输出占位符或编造固定默认数字）：
+{
+  "name": "<规范中文菜品或食材名>",
+  "category": "staple | home_dish | noodle_soup | meat | vegetable | drink | fruit | snack | fast_food",
+  "portionGrams": <等于用户指定的整数克重>,
+  "portionLabel": "<分量描述>",
+  "oilLevel": "light | normal | heavy",
+  "calories": <该克重对应的实际总千卡整数>,
+  "protein": <该克重对应的蛋白质克数>,
+  "carbs": <该克重对应的碳水克数>,
+  "fat": <该克重对应的脂肪克数>,
+  "fiber": <该克重对应的膳食纤维克数>,
+  "confidence": <0到1之间的小数>,
+  "notes": "<简短营养计算依据>"
+}
+
+重要规则：
+1. calories / protein / carbs / fat / fiber 必须严格按用户指定的克重（不是每百克）和烹调用油程度计算。
+2. calories 必须与 蛋白质×4 + 碳水×4 + 脂肪×9 基本一致。`;
 
 interface RawAIDish {
   name?: unknown;
@@ -114,7 +159,77 @@ interface RawAIResponse {
   items?: unknown;
   healthScore?: unknown;
   aiSummary?: unknown;
+  name?: unknown;
+  calories?: unknown;
+  protein?: unknown;
+  carbs?: unknown;
+  fat?: unknown;
+  fiber?: unknown;
+  portionGrams?: unknown;
+  portionLabel?: unknown;
+  oilLevel?: unknown;
+  category?: unknown;
+  confidence?: unknown;
+  notes?: unknown;
 }
+
+// ==================== Session Image-Fingerprint Cache ====================
+
+const PHOTO_CACHE_MAX_ENTRIES = 30;
+const photoAnalysisCache = new Map<string, AIAnalysisResult>();
+
+function fnv1aHash(input: string, seed = 0x811c9dc5): string {
+  let hash = seed >>> 0;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+function buildPhotoCacheKey(imageDataUrl: string, hint?: string): string {
+  const normalizedImg = ensureImageDataUrl(imageDataUrl);
+  const normalizedHint = (hint ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const h1 = fnv1aHash(normalizedImg, 0x811c9dc5);
+  const h2 = fnv1aHash(normalizedImg, 0x9e3779b9);
+  const hintHash = fnv1aHash(normalizedHint, 0x811c9dc5);
+  return `${normalizedImg.length}:${h1}${h2}:${hintHash}`;
+}
+
+function cloneAnalysisResult(result: AIAnalysisResult): AIAnalysisResult {
+  return {
+    ...result,
+    items: result.items.map((item) => ({
+      ...item,
+      id: createId('dish'),
+      baseMacros: { ...item.baseMacros },
+    })),
+  };
+}
+
+function getCachedPhotoAnalysis(key: string): AIAnalysisResult | null {
+  const cached = photoAnalysisCache.get(key);
+  if (!cached) return null;
+  // Refresh LRU recency
+  photoAnalysisCache.delete(key);
+  photoAnalysisCache.set(key, cached);
+  return cloneAnalysisResult(cached);
+}
+
+function setCachedPhotoAnalysis(key: string, result: AIAnalysisResult): void {
+  if (result.items.length === 0) return;
+  if (photoAnalysisCache.has(key)) {
+    photoAnalysisCache.delete(key);
+  } else if (photoAnalysisCache.size >= PHOTO_CACHE_MAX_ENTRIES) {
+    const oldestKey = photoAnalysisCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      photoAnalysisCache.delete(oldestKey);
+    }
+  }
+  photoAnalysisCache.set(key, cloneAnalysisResult(result));
+}
+
+// ==================== Helpers & Parsing ====================
 
 function createId(prefix = 'ai'): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -156,8 +271,8 @@ function ensureImageDataUrl(input: string): string {
 /**
  * Strips chain-of-thought reasoning blocks (`<think>...</think>`),
  * Zhipu grounding box wrappers (`<|begin_of_box|>...<|end_of_box|>`),
- * and `<answer>` tags before JSON extraction so `glm-4.6v-flash` and
- * `glm-4.1v-thinking-flash` outputs always parse cleanly.
+ * and `<answer>` tags before JSON extraction so `glm-4v-flash`, `glm-4.6v-flash`,
+ * and `glm-4.1v-thinking-flash` outputs always parse cleanly.
  */
 function stripReasoningWrappers(rawText: string): string {
   return rawText
@@ -168,36 +283,75 @@ function stripReasoningWrappers(rawText: string): string {
     .trim();
 }
 
+function tryParseJsonObject(candidate: string): RawAIResponse | null {
+  const trimmed = candidate.trim();
+  if (!trimmed) return null;
+
+  // Attempt 1: strict JSON
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as RawAIResponse;
+    }
+  } catch {
+    // Fall through to tolerant repair
+  }
+
+  // Attempt 2: strip trailing commas before `}` or `]`
+  const withoutTrailingCommas = trimmed.replace(/,\s*([}\]])/g, '$1');
+  try {
+    const parsed = JSON.parse(withoutTrailingCommas) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as RawAIResponse;
+    }
+  } catch {
+    // Fall through to deeper repair
+  }
+
+  // Attempt 3: strip JS line comments, quote unquoted ASCII property keys, sanitize NaN/undefined
+  const repaired = withoutTrailingCommas
+    .replace(/^\s*\/\/.*$/gm, '')
+    .replace(/([{,]\s*)([a-zA-Z_][a-zA-Z0-9_]*)(\s*:)/g, '$1"$2"$3')
+    .replace(/:\s*(?:NaN|undefined)\b/g, ': 0')
+    .replace(/,\s*([}\]])/g, '$1');
+
+  try {
+    const parsed = JSON.parse(repaired) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as RawAIResponse;
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
 /**
  * Extracts a JSON object from LLM responses (handles <think> tags,
- * <|begin_of_box|> wrappers, ```json fences, and leading/trailing prose).
+ * <|begin_of_box|> wrappers, ```json fences, trailing commas, and leading/trailing prose).
  */
 function extractJsonObject(rawText: string): RawAIResponse {
   const withoutThink = stripReasoningWrappers(rawText);
 
-  try {
-    const direct = JSON.parse(withoutThink) as unknown;
-    if (direct && typeof direct === 'object' && !Array.isArray(direct)) {
-      return direct as RawAIResponse;
-    }
-  } catch {
-    // Fall through to fence/brace extraction
-  }
+  const direct = tryParseJsonObject(withoutThink);
+  if (direct) return direct;
 
-  const fenceMatch = /```(?:json)?\s*([\s\S]*?)```/i.exec(withoutThink);
-  if (fenceMatch?.[1]) {
-    try {
-      const parsed = JSON.parse(fenceMatch[1].trim()) as unknown;
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return parsed as RawAIResponse;
-      }
-    } catch {
-      // Continue to balanced brace scan
+  const fenceRegex = /```(?:json)?\s*([\s\S]*?)```/gi;
+  let fenceMatch: RegExpExecArray | null;
+  while ((fenceMatch = fenceRegex.exec(withoutThink)) !== null) {
+    if (fenceMatch[1]) {
+      const parsed = tryParseJsonObject(fenceMatch[1]);
+      if (parsed) return parsed;
     }
   }
 
-  const startIdx = withoutThink.indexOf('{');
-  if (startIdx >= 0) {
+  // Balanced brace scan across all possible `{` start positions
+  let searchFrom = 0;
+  while (searchFrom < withoutThink.length) {
+    const startIdx = withoutThink.indexOf('{', searchFrom);
+    if (startIdx < 0) break;
+
     let depth = 0;
     let inString = false;
     let escaped = false;
@@ -223,27 +377,27 @@ function extractJsonObject(rawText: string): RawAIResponse {
         depth -= 1;
         if (depth === 0) {
           const slice = withoutThink.slice(startIdx, i + 1);
-          try {
-            const parsed = JSON.parse(slice) as unknown;
-            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-              return parsed as RawAIResponse;
-            }
-          } catch {
-            // Keep scanning
-          }
+          const parsed = tryParseJsonObject(slice);
+          if (parsed) return parsed;
+          break;
         }
       }
     }
+
+    searchFrom = startIdx + 1;
   }
 
-  throw new Error('智谱 AI 返回结果无法解析为结构化营养数据，请稍后重试或换一张更清晰的食物照片');
+  throw new ZhipuRetryableModelError(
+    'parse',
+    '智谱 AI 返回结果无法解析为结构化营养数据，请稍后重试或换一张更清晰的食物照片'
+  );
 }
 
 function normalizeRawDish(raw: RawAIDish): DishItem | null {
   const name = typeof raw.name === 'string' ? raw.name.trim() : '';
   if (!name) return null;
 
-  const portionGrams = Math.max(5, Math.round(toSafeNumber(raw.portionGrams, 150)));
+  const portionGrams = Math.max(1, Math.round(toSafeNumber(raw.portionGrams, 150)));
   const portionLabel =
     typeof raw.portionLabel === 'string' && raw.portionLabel.trim()
       ? raw.portionLabel.trim()
@@ -256,7 +410,17 @@ function normalizeRawDish(raw: RawAIDish): DishItem | null {
   const rawF = Math.max(0, toSafeNumber(raw.fat, 0));
   const rawFiber = Math.max(0, toSafeNumber(raw.fiber, 0));
 
-  const effectiveCal = rawCal > 0 ? rawCal : Math.round(rawP * 4 + rawC * 4 + rawF * 9);
+  // Atwater consistency check: if reported calories diverge >30% from P*4 + C*4 + F*9
+  // (when macro energy > 15 kcal), reconcile cleanly to Math.round(macroCal).
+  const macroCal = rawP * 4 + rawC * 4 + rawF * 9;
+  let effectiveCal: number;
+  if (rawCal <= 0) {
+    effectiveCal = Math.round(macroCal);
+  } else if (macroCal > 15 && Math.abs(rawCal - macroCal) / macroCal > 0.3) {
+    effectiveCal = Math.round(macroCal);
+  } else {
+    effectiveCal = rawCal;
+  }
 
   // Back-normalize baseMacros against oilLevel so initial display equals AI's estimate
   // while toggling oilLevel afterwards produces smooth deterministic deltas
@@ -370,7 +534,7 @@ function normalizeAnalysisResult(raw: RawAIResponse): AIAnalysisResult {
   };
 }
 
-// ==================== Built-in Zhipu GLM-4.6V-Flash Transport ====================
+// ==================== Built-in Zhipu GLM-4V-Flash Transport ====================
 
 class ZhipuApiError extends Error {
   status: number;
@@ -383,6 +547,16 @@ class ZhipuApiError extends Error {
     this.status = status;
     this.errorCode = errorCode;
     this.rawDetail = rawDetail;
+  }
+}
+
+class ZhipuRetryableModelError extends Error {
+  reason: 'timeout' | 'empty' | 'parse';
+
+  constructor(reason: 'timeout' | 'empty' | 'parse', message: string) {
+    super(message);
+    this.name = 'ZhipuRetryableModelError';
+    this.reason = reason;
   }
 }
 
@@ -424,6 +598,11 @@ function parseZhipuHttpError(status: number, bodyText: string, model: string): Z
 }
 
 function shouldRetryNextModel(err: unknown): boolean {
+  // Always retry next fallback model on per-model timeout, empty text, or JSON parse failure
+  if (err instanceof ZhipuRetryableModelError) {
+    return true;
+  }
+
   if (!(err instanceof ZhipuApiError)) return false;
 
   // Never retry auth or account-balance failures
@@ -466,12 +645,17 @@ function shouldRetryNextModel(err: unknown): boolean {
   return false;
 }
 
+function getModelTimeoutMs(model: string, overrideMs?: number): number {
+  if (overrideMs !== undefined) return overrideMs;
+  return model.includes('thinking') ? 28000 : 20000;
+}
+
 async function performZhipuFetch(
   apiKey: string,
   model: string,
   body: unknown,
   proxyUrl?: string,
-  timeoutMs = 45000
+  timeoutMs = 20000
 ): Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -511,12 +695,21 @@ async function performZhipuFetch(
     try {
       return JSON.parse(rawText) as unknown;
     } catch {
-      throw new Error('智谱接口返回了非 JSON 响应，请检查网络连接后重试');
+      throw new ZhipuRetryableModelError(
+        'parse',
+        '智谱接口返回了非 JSON 响应，请检查网络连接后重试'
+      );
     }
   } catch (err) {
+    if (err instanceof ZhipuApiError || err instanceof ZhipuRetryableModelError) {
+      throw err;
+    }
     if (err instanceof Error) {
       if (err.name === 'AbortError') {
-        throw new Error('智谱 AI 识别超时，请检查网络连接或换一张清晰度适中的照片重试');
+        throw new ZhipuRetryableModelError(
+          'timeout',
+          '智谱 AI 识别超时，请检查网络连接或换一张清晰度适中的照片重试'
+        );
       }
       if (
         err.message.includes('Failed to fetch') ||
@@ -533,14 +726,28 @@ async function performZhipuFetch(
   }
 }
 
+interface ZhipuCallOptions {
+  timeoutMs?: number;
+  maxTokens?: number;
+  parseJson?: boolean;
+  validateJson?: (parsed: RawAIResponse) => boolean;
+}
+
 interface ZhipuCallResult {
   text: string;
+  parsed?: RawAIResponse;
   modelUsed: string;
 }
 
 /**
- * Calls built-in Zhipu vision models with automatic fallback across ZHIPU_FALLBACK_MODELS
- * (`glm-4.6v-flash` -> `glm-4.1v-thinking-flash` -> `glm-4v-flash`).
+ * Calls built-in Zhipu vision models with deterministic decoding (`do_sample: false`)
+ * and automatic failover across `ZHIPU_FALLBACK_MODELS`
+ * (`glm-4v-flash` -> `glm-4.6v-flash` -> `glm-4.1v-thinking-flash`).
+ *
+ * JSON extraction & schema validation happen INSIDE the failover loop so timeouts,
+ * HTTP 429/5xx/1211/1305, empty responses, or unparseable JSON on model A
+ * transparently retry on the next fallback model.
+ *
  * IMPORTANT: Combines instructions & user text into a single `role: 'user'` message
  * without `role: 'system'` and without `response_format` for strict Zhipu API compatibility.
  */
@@ -549,13 +756,14 @@ async function callZhipuGLM(
   systemPrompt: string,
   userText: string,
   imageDataUrl?: string,
-  timeoutMs = 45000
+  options: ZhipuCallOptions = {}
 ): Promise<ZhipuCallResult> {
   const apiKey = getEffectiveApiKey(config);
   if (!apiKey) {
     throw new Error(MISSING_KEY_ERROR);
   }
 
+  const { timeoutMs, maxTokens = 1024, parseJson = true, validateJson } = options;
   const combinedPrompt = `${systemPrompt}\n\n${userText}`;
 
   const userContent: unknown = imageDataUrl
@@ -569,9 +777,14 @@ async function callZhipuGLM(
 
   for (let i = 0; i < ZHIPU_FALLBACK_MODELS.length; i++) {
     const model = ZHIPU_FALLBACK_MODELS[i];
-    const payload = {
+    const perModelTimeout = getModelTimeoutMs(model, timeoutMs);
+
+    const payload: Record<string, unknown> = {
       model,
-      temperature: 0.2,
+      do_sample: false,
+      temperature: 0.01,
+      top_p: 0.1,
+      max_tokens: maxTokens,
       messages: [
         {
           role: 'user',
@@ -580,13 +793,18 @@ async function callZhipuGLM(
       ],
     };
 
+    // Disable verbose reasoning ONLY on glm-4.6v-flash (omit on glm-4v-flash & thinking models)
+    if (model === 'glm-4.6v-flash') {
+      payload.thinking = { type: 'disabled' };
+    }
+
     try {
       const data = (await performZhipuFetch(
         apiKey,
         model,
         payload,
         config.proxyUrl,
-        timeoutMs
+        perModelTimeout
       )) as {
         choices?: Array<{
           message?: {
@@ -613,8 +831,23 @@ async function callZhipuGLM(
       }
 
       if (!text) {
-        throw new Error(`智谱 ${model} 返回内容为空，请重新拍摄一张清晰的食物照片重试`);
+        throw new ZhipuRetryableModelError(
+          'empty',
+          `智谱 ${model} 返回内容为空，请重新拍摄一张清晰的食物照片重试`
+        );
       }
+
+      if (parseJson) {
+        const parsed = extractJsonObject(text);
+        if (validateJson && !validateJson(parsed)) {
+          throw new ZhipuRetryableModelError(
+            'parse',
+            `智谱 ${model} 返回的营养数据缺少关键字段，正在切换备用模型重试`
+          );
+        }
+        return { text, parsed, modelUsed: model };
+      }
+
       return { text, modelUsed: model };
     } catch (err) {
       lastError = err;
@@ -734,7 +967,19 @@ function parseChineseSegmentQuantity(segment: string): ParsedQuantity {
   };
 }
 
-function findBestFoodMatch(query: string, foodDb: FoodDBItem[]): FoodDBItem | null {
+const MAJOR_DISH_MODIFIER_REGEX =
+  /(盖饭|盖浇饭|炒饭|焗饭|拌面|汤面|拉面|汉堡|披萨|三明治|沙拉|卷饼|火锅|汤|粥)/;
+
+function hasDishModifierMismatch(query: string, candidateName: string): boolean {
+  const qMatch = MAJOR_DISH_MODIFIER_REGEX.exec(query);
+  if (!qMatch) return false;
+  return !candidateName.includes(qMatch[1]);
+}
+
+function findBestFoodMatchWithScore(
+  query: string,
+  foodDb: FoodDBItem[]
+): { item: FoodDBItem; score: number } | null {
   const q = query.trim().toLowerCase();
   if (!q) return null;
 
@@ -744,21 +989,39 @@ function findBestFoodMatch(query: string, foodDb: FoodDBItem[]): FoodDBItem | nu
   for (const food of foodDb) {
     const nameLower = food.name.toLowerCase();
     const baseName = nameLower.replace(/[（(][^）)]*[）)]/g, '').trim();
+    const slashParts = baseName
+      .split(/\s*\/\s*/)
+      .map((part) => part.trim())
+      .filter(Boolean);
     let score = 0;
 
     if (nameLower === q || baseName === q) {
       score = 120;
+    } else if (slashParts.some((part) => part === q)) {
+      score = 115;
     } else if (food.aliases.some((a) => a.toLowerCase() === q)) {
       score = 110;
     } else if (nameLower.includes(q) && q.length >= 2) {
-      score = 85 - Math.abs(baseName.length - q.length) * 2;
+      score = 88 - Math.abs(baseName.length - q.length) * 3;
     } else if (q.includes(baseName) && baseName.length >= 2) {
-      score = 80 + baseName.length * 3;
+      if (hasDishModifierMismatch(q, nameLower)) {
+        score = Math.min(78, 68 + baseName.length * 2);
+      } else if (baseName.length / q.length >= 0.6) {
+        score = 82 + Math.min(12, baseName.length * 2);
+      } else {
+        score = 76 + Math.min(8, baseName.length * 2);
+      }
     } else {
+      const modifierMismatch = hasDishModifierMismatch(q, nameLower);
       for (const alias of food.aliases) {
         const al = alias.toLowerCase();
         if (al.length >= 2 && (q.includes(al) || al.includes(q))) {
-          score = Math.max(score, 72 + Math.min(al.length, q.length) * 2);
+          const ratio = Math.min(al.length, q.length) / Math.max(al.length, q.length);
+          const aliasScore =
+            !modifierMismatch && al.length >= 3 && ratio >= 0.72
+              ? 86
+              : Math.min(84, 72 + Math.min(al.length, q.length) * 2);
+          score = Math.max(score, aliasScore);
         }
       }
     }
@@ -780,7 +1043,12 @@ function findBestFoodMatch(query: string, foodDb: FoodDBItem[]): FoodDBItem | nu
     }
   }
 
-  return bestScore >= 32 ? bestItem : null;
+  return bestItem && bestScore >= 32 ? { item: bestItem, score: bestScore } : null;
+}
+
+function findBestFoodMatch(query: string, foodDb: FoodDBItem[]): FoodDBItem | null {
+  const match = findBestFoodMatchWithScore(query, foodDb);
+  return match ? match.item : null;
 }
 
 function parseMealLocallyFromText(text: string, foodDb: FoodDBItem[]): AIAnalysisResult {
@@ -892,7 +1160,8 @@ function parseMealLocallyFromText(text: string, foodDb: FoodDBItem[]): AIAnalysi
 // ==================== Public Exported AI Vision Functions ====================
 
 /**
- * Analyzes a meal photo using built-in Zhipu GLM-4V-Flash.
+ * Analyzes a meal photo using built-in Zhipu GLM-4V-Flash (with 3-model failover,
+ * deterministic decoding, and session image-fingerprint caching).
  * Requires a valid Zhipu API key (never returns fake demo meals).
  */
 export async function analyzeMealPhoto(
@@ -904,18 +1173,29 @@ export async function analyzeMealPhoto(
     throw new Error(MISSING_KEY_ERROR);
   }
 
+  const cacheKey = buildPhotoCacheKey(imageDataUrl, hint);
+  const cached = getCachedPhotoAnalysis(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
   const userPrompt = hint?.trim()
     ? `请识别这张餐食照片中的所有食物并估算热量和营养成分。用户补充说明：「${hint.trim()}」。仅输出 JSON。`
     : '请识别这张餐食照片中的所有食物并估算热量和营养成分，按中餐常见餐具和分量判断克重与用油量。仅输出 JSON。';
 
-  const { text: rawText } = await callZhipuGLM(config, VISION_SYSTEM_PROMPT, userPrompt, imageDataUrl);
-  const parsed = extractJsonObject(rawText);
-  return normalizeAnalysisResult(parsed);
+  const { parsed } = await callZhipuGLM(config, VISION_SYSTEM_PROMPT, userPrompt, imageDataUrl, {
+    parseJson: true,
+    validateJson: (obj) => Array.isArray(obj.items),
+  });
+
+  const normalized = normalizeAnalysisResult(parsed!);
+  setCachedPhotoAnalysis(cacheKey, normalized);
+  return cloneAnalysisResult(normalized);
 }
 
 /**
  * Refines an existing meal analysis using natural-language user correction
- * via built-in Zhipu GLM-4.6V-Flash (with automatic model fallback).
+ * via built-in Zhipu GLM-4V-Flash (with automatic 3-model fallback).
  */
 export async function refineMealAnalysis(
   current: AIAnalysisResult,
@@ -951,20 +1231,23 @@ export async function refineMealAnalysis(
 
   const userPrompt = `当前识别结果 JSON：\n${JSON.stringify(currentCompact, null, 2)}\n\n用户的修正说明：「${trimmed}」\n\n请根据用户的修正说明重新计算并输出更新后的完整 JSON。`;
 
-  const { text: rawText } = await callZhipuGLM(
+  const { parsed } = await callZhipuGLM(
     config,
     REFINE_SYSTEM_PROMPT,
     userPrompt,
-    imageDataUrl
+    imageDataUrl,
+    {
+      parseJson: true,
+      validateJson: (obj) => Array.isArray(obj.items),
+    }
   );
-  const parsed = extractJsonObject(rawText);
-  return normalizeAnalysisResult(parsed);
+  return normalizeAnalysisResult(parsed!);
 }
 
 /**
  * Parses a natural-language Chinese meal description into structured dishes.
- * Uses built-in Zhipu GLM-4.6V-Flash when an API key is configured, and gracefully
- * falls back to the local 144-food Chinese parser offline when no key is set.
+ * Uses built-in Zhipu GLM-4V-Flash when an API key is configured, and gracefully
+ * falls back to the local 160+ Chinese food parser offline when no key is set.
  */
 export async function parseMealFromText(
   text: string,
@@ -983,13 +1266,111 @@ export async function parseMealFromText(
 
   const userPrompt = `用户餐食描述：「${trimmed}」\n请拆分为各道菜品并估算分量、热量与宏量营养素。仅输出 JSON。`;
 
-  const { text: rawText } = await callZhipuGLM(config, TEXT_PARSE_SYSTEM_PROMPT, userPrompt);
-  const parsed = extractJsonObject(rawText);
-  return normalizeAnalysisResult(parsed);
+  const { parsed } = await callZhipuGLM(config, TEXT_PARSE_SYSTEM_PROMPT, userPrompt, undefined, {
+    parseJson: true,
+    validateJson: (obj) => Array.isArray(obj.items),
+  });
+  return normalizeAnalysisResult(parsed!);
 }
 
 /**
- * Tests connectivity and API credentials for built-in Zhipu GLM-4.6V-Flash
+ * Looks up accurate nutrition for a single user-edited dish name at an exact gram
+ * weight and cooking oil level.
+ *
+ * 1. First checks for a strong match (`score >= 85`) in `CHINESE_FOODS` and returns
+ *    an instant, zero-latency `DishItem` scaled to `portionGrams` and `oilLevel`.
+ * 2. Otherwise queries Zhipu with deterministic decoding (`do_sample: false`) and
+ *    3-model failover to compute accurate calories & macros for that exact dish.
+ */
+export async function lookupSingleDishNutrition(
+  dishName: string,
+  portionGrams: number,
+  oilLevel: CookingOilLevel,
+  config: AIConfig
+): Promise<DishItem> {
+  const trimmedName = dishName.trim();
+  if (!trimmedName) {
+    throw new Error('请输入需要重算热量的菜品或食材名称');
+  }
+
+  const safeGrams = Math.max(
+    1,
+    Math.round(Number.isFinite(portionGrams) && portionGrams > 0 ? portionGrams : 100)
+  );
+  const safeOil = toSafeOilLevel(oilLevel);
+
+  // 1. Instant local DB lookup on exact / strong match (score >= 85)
+  const localMatch = findBestFoodMatchWithScore(trimmedName, CHINESE_FOODS);
+  if (localMatch && localMatch.score >= 85) {
+    const dbDish = dishFromFoodDB(localMatch.item, safeGrams, `${safeGrams}g`);
+    return recalculateDishItem({
+      ...dbDish,
+      name: trimmedName,
+      oilLevel: safeOil,
+      confidence: 0.95,
+      notes: `食库「${localMatch.item.name}」按 ${safeGrams}g 精准重算`,
+    });
+  }
+
+  // 2. Deterministic AI text lookup with full 3-model failover
+  if (!getEffectiveApiKey(config)) {
+    throw new Error(MISSING_KEY_ERROR);
+  }
+
+  const oilLabel = OIL_LEVEL_LABELS[safeOil] ?? '正常家常';
+  const userPrompt = `请计算以下单个食物的准确营养成分：
+- 菜品/食材名称：${trimmedName}
+- 实际份量克重：${safeGrams}g
+- 烹调用油程度：${safeOil}（${oilLabel}）
+
+请严格按 ${safeGrams}g 的实际总营养输出单个 JSON 对象。`;
+
+  const { parsed } = await callZhipuGLM(
+    config,
+    SINGLE_DISH_SYSTEM_PROMPT,
+    userPrompt,
+    undefined,
+    {
+      maxTokens: 512,
+      parseJson: true,
+      validateJson: (obj) => {
+        if (Array.isArray(obj.items) && obj.items.length > 0) {
+          return typeof obj.items[0] === 'object' && obj.items[0] !== null;
+        }
+        return (
+          typeof obj.name === 'string' ||
+          obj.calories !== undefined ||
+          obj.protein !== undefined
+        );
+      },
+    }
+  );
+
+  const rawCandidate: RawAIDish =
+    Array.isArray(parsed?.items) && parsed.items.length > 0 && typeof parsed.items[0] === 'object'
+      ? (parsed.items[0] as RawAIDish)
+      : (parsed as RawAIDish);
+
+  const normalized = normalizeRawDish({
+    ...rawCandidate,
+    name: trimmedName,
+    portionGrams: safeGrams,
+    portionLabel:
+      typeof rawCandidate.portionLabel === 'string' && rawCandidate.portionLabel.trim()
+        ? rawCandidate.portionLabel.trim()
+        : `${safeGrams}g`,
+    oilLevel: safeOil,
+  });
+
+  if (!normalized) {
+    throw new Error('未能计算出该食物的有效营养数据，请尝试输入更具体的菜品名称');
+  }
+
+  return normalized;
+}
+
+/**
+ * Tests connectivity and API credentials for built-in Zhipu GLM-4V-Flash
  * (with automatic fallback across ZHIPU_FALLBACK_MODELS).
  */
 export async function testAIConnection(
@@ -1010,7 +1391,11 @@ export async function testAIConnection(
       'You are a connectivity test endpoint. Reply strictly with {"status":"ok"}.',
       'Reply {"status":"ok"}',
       undefined,
-      15000
+      {
+        timeoutMs: 15000,
+        maxTokens: 64,
+        parseJson: false,
+      }
     );
     const latencyMs = Math.round(performance.now() - start);
     return {
