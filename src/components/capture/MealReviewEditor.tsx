@@ -18,6 +18,7 @@ import { refineMealAnalysis } from '../../services/aiVision';
 import {
   calculateHealthScore,
   dishFromFoodDB,
+  getEffectiveApiKey,
   getLocalDateStr,
   MEAL_TYPE_LABELS,
   recalculateDishItem,
@@ -440,7 +441,7 @@ const MealReviewEditor: React.FC<MealReviewEditorProps> = ({
               className="px-4 pb-4 pt-1 space-y-2.5 animate-fade-in"
               style={{ borderTop: '1px solid var(--border)' }}
             >
-              {!aiConfig.apiKey.trim() && (
+              {!getEffectiveApiKey(aiConfig) && (
                 <div
                   className="mt-2 rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-[12px]"
                   style={{

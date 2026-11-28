@@ -147,6 +147,7 @@ export const DEFAULT_PROFILE: UserProfile = {
   onboarded: false,
 };
 
+export const APP_VERSION = '1.1.0';
 export const ZHIPU_DEFAULT_BASE_URL = 'https://open.bigmodel.cn/api/paas/v4';
 export const ZHIPU_DEFAULT_MODEL = 'glm-4.6v-flash';
 export const ZHIPU_FALLBACK_MODELS = [
@@ -165,6 +166,25 @@ export const DEFAULT_AI_CONFIG: AIConfig = {
   model: ZHIPU_DEFAULT_MODEL,
   proxyUrl: '',
 };
+
+export const HAS_BUILTIN_ZHIPU_KEY = Boolean(DEFAULT_AI_CONFIG.apiKey);
+
+/**
+ * Resolves the effective Zhipu API key: uses user's custom override when provided,
+ * otherwise seamlessly falls back to the build-time built-in key.
+ */
+export function getEffectiveApiKey(config: AIConfig): string {
+  return config.apiKey.trim() || DEFAULT_AI_CONFIG.apiKey;
+}
+
+/**
+ * Returns true only when the user has explicitly saved a custom API key
+ * distinct from the build-time built-in key.
+ */
+export function isUsingCustomApiKey(config: AIConfig): boolean {
+  const trimmed = config.apiKey.trim();
+  return Boolean(trimmed && trimmed !== DEFAULT_AI_CONFIG.apiKey);
+}
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'system',

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Monitor, Moon, Sparkles, Sun, Vibrate } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { APP_VERSION } from '../services/nutritionCalc';
 import type { ThemeMode } from '../types';
 import AIConfigSection from '../components/settings/AIConfigSection';
 import DataBackupSection from '../components/settings/DataBackupSection';
@@ -68,7 +69,7 @@ const SettingsPage: React.FC = () => {
             border: '1px solid var(--border)',
           }}
         >
-          v1.0 PWA
+          v{APP_VERSION}
         </span>
       </header>
 
@@ -188,10 +189,10 @@ const SettingsPage: React.FC = () => {
 
       {/* Minimalist Footer */}
       <footer className="text-center pt-1 pb-2 space-y-1">
-        <p className="text-[12px] font-medium text-[var(--text-tertiary)]">
-          食刻 · CalSnap — 自由掌控每一餐的热量与营养
+        <p className="text-[12px] font-semibold text-[var(--text-secondary)] tabular-nums">
+          食刻 CalSnap · v{APP_VERSION}
         </p>
-        <p className="text-[11px] text-[var(--text-tertiary)] opacity-75">
+        <p className="text-[11px] text-[var(--text-tertiary)] opacity-80">
           零会员费 · 隐私存本地 · 专为中餐打造
         </p>
       </footer>

@@ -3,6 +3,7 @@ import { Loader2, Sparkles, X } from 'lucide-react';
 import { CHINESE_FOODS } from '../../data/chineseFoods';
 import { useApp } from '../../context/AppContext';
 import { parseMealFromText } from '../../services/aiVision';
+import { getEffectiveApiKey } from '../../services/nutritionCalc';
 import type { AIAnalysisResult } from '../../types';
 
 interface TextMealCaptureProps {
@@ -23,7 +24,7 @@ const TextMealCapture: React.FC<TextMealCaptureProps> = ({ onParsed }) => {
   const [isParsing, setIsParsing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const hasApiKey = Boolean(aiConfig.apiKey.trim());
+  const hasApiKey = Boolean(getEffectiveApiKey(aiConfig));
 
   const handleAnalyze = async (overrideText?: string) => {
     const query = (overrideText ?? text).trim();

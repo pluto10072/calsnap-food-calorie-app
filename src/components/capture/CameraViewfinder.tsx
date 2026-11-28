@@ -18,6 +18,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { getEffectiveApiKey } from '../../services/nutritionCalc';
 
 interface CameraViewfinderProps {
   mode: 'camera' | 'album';
@@ -64,7 +65,7 @@ const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
 }) => {
   const { aiConfig, showToast, triggerHaptic } = useApp();
   const isNative = Capacitor.isNativePlatform();
-  const hasApiKey = Boolean(aiConfig.apiKey.trim());
+  const hasApiKey = Boolean(getEffectiveApiKey(aiConfig));
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -310,7 +311,7 @@ const CameraViewfinder: React.FC<CameraViewfinderProps> = ({
               style={{ backgroundColor: 'var(--emerald)' }}
             />
             <span className="text-[12.5px] font-semibold text-[var(--text)] truncate">
-              智谱 GLM-4.6V-Flash · 已就绪
+              智谱识图 · 已就绪
             </span>
           </div>
           <button

@@ -9,6 +9,7 @@ import type {
 import {
   calculateHealthScore,
   dishFromFoodDB,
+  getEffectiveApiKey,
   recalculateDishItem,
   recalculateMealTotals,
   ZHIPU_DEFAULT_BASE_URL,
@@ -550,7 +551,7 @@ async function callZhipuGLM(
   imageDataUrl?: string,
   timeoutMs = 45000
 ): Promise<ZhipuCallResult> {
-  const apiKey = config.apiKey.trim();
+  const apiKey = getEffectiveApiKey(config);
   if (!apiKey) {
     throw new Error(MISSING_KEY_ERROR);
   }
@@ -899,7 +900,7 @@ export async function analyzeMealPhoto(
   config: AIConfig,
   hint?: string
 ): Promise<AIAnalysisResult> {
-  if (!config.apiKey.trim()) {
+  if (!getEffectiveApiKey(config)) {
     throw new Error(MISSING_KEY_ERROR);
   }
 
@@ -927,7 +928,7 @@ export async function refineMealAnalysis(
     return current;
   }
 
-  if (!config.apiKey.trim()) {
+  if (!getEffectiveApiKey(config)) {
     throw new Error(MISSING_KEY_ERROR);
   }
 
@@ -975,7 +976,7 @@ export async function parseMealFromText(
     throw new Error('请输入您吃过的食物描述，例如“一碗白米饭、半份番茄炒蛋、一杯冰美式”');
   }
 
-  if (!config.apiKey.trim()) {
+  if (!getEffectiveApiKey(config)) {
     await new Promise((resolve) => setTimeout(resolve, 250));
     return parseMealLocallyFromText(trimmed, foodDb.length > 0 ? foodDb : CHINESE_FOODS);
   }
@@ -994,7 +995,7 @@ export async function parseMealFromText(
 export async function testAIConnection(
   config: AIConfig
 ): Promise<{ ok: boolean; message: string; latencyMs?: number }> {
-  if (!config.apiKey.trim()) {
+  if (!getEffectiveApiKey(config)) {
     return {
       ok: false,
       message: MISSING_KEY_ERROR,

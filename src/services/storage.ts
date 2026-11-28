@@ -274,15 +274,16 @@ export async function loadInitialData(): Promise<InitialAppData> {
   const sortedWaters = [...waters].sort((a, b) => a.date.localeCompare(b.date));
 
   // Normalize/migrate any saved aiConfig (including legacy 'demo' or old 'glm-4v-flash'/empty model)
-  // to built-in Zhipu GLM-4.6V-Flash while preserving any valid saved Zhipu API key.
-  const preservedZhipuKey =
-    savedAIConfig?.provider === 'zhipu' && savedAIConfig.apiKey?.trim()
-      ? savedAIConfig.apiKey.trim()
-      : DEFAULT_AI_CONFIG.apiKey;
+  // to built-in Zhipu GLM-4.6V-Flash. Keep apiKey as '' when using the build-time built-in key so it
+  // is never persisted or exposed in UI inputs; preserve any distinct user-provided custom Zhipu key.
+  const rawSavedZhipuKey =
+    savedAIConfig?.provider === 'zhipu' ? (savedAIConfig.apiKey ?? '').trim() : '';
+  const customApiKey =
+    rawSavedZhipuKey && rawSavedZhipuKey !== DEFAULT_AI_CONFIG.apiKey ? rawSavedZhipuKey : '';
 
   const normalizedAIConfig: AIConfig = {
     provider: 'zhipu',
-    apiKey: preservedZhipuKey,
+    apiKey: customApiKey,
     baseUrl: ZHIPU_DEFAULT_BASE_URL,
     model: ZHIPU_DEFAULT_MODEL,
     proxyUrl: '',
@@ -313,9 +314,10 @@ export async function saveProfile(profile: UserProfile): Promise<void> {
 }
 
 export async function saveAIConfig(config: AIConfig): Promise<void> {
+  const trimmedKey = config.apiKey.trim();
   const normalized: AIConfig = {
     provider: 'zhipu',
-    apiKey: config.apiKey.trim(),
+    apiKey: trimmedKey && trimmedKey !== DEFAULT_AI_CONFIG.apiKey ? trimmedKey : '',
     baseUrl: ZHIPU_DEFAULT_BASE_URL,
     model: ZHIPU_DEFAULT_MODEL,
     proxyUrl: '',

@@ -12,6 +12,7 @@ import { analyzeMealPhoto } from '../../services/aiVision';
 import { compressImageForAI, createMealThumbnail } from '../../services/imageUtils';
 import {
   calculateHealthScore,
+  getEffectiveApiKey,
   getLocalDateStr,
   MEAL_TYPE_LABELS,
   recalculateMealTotals,
@@ -107,8 +108,8 @@ const CaptureSheet: React.FC = () => {
     fileOrDataUrl: File | Blob | string,
     source: 'camera' | 'album'
   ) => {
-    const trimmedKey = aiConfig.apiKey.trim();
-    if (!trimmedKey) {
+    const effectiveKey = getEffectiveApiKey(aiConfig);
+    if (!effectiveKey) {
       setScanError('尚未填写智谱免费 API Key，请前往「我的 → 智谱 AI 拍照识图」粘贴后即可拍照识别');
       return;
     }
@@ -116,7 +117,7 @@ const CaptureSheet: React.FC = () => {
     const token = ++scanTokenRef.current;
     const zhipuConfig = {
       provider: 'zhipu' as const,
-      apiKey: trimmedKey,
+      apiKey: aiConfig.apiKey.trim(),
       baseUrl: ZHIPU_DEFAULT_BASE_URL,
       model: ZHIPU_DEFAULT_MODEL,
       proxyUrl: '',

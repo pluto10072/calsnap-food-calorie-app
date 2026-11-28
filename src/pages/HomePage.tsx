@@ -11,6 +11,7 @@ import {
 import { useApp } from '../context/AppContext';
 import {
   calculateStreakDays,
+  getEffectiveApiKey,
   GOAL_MODE_LABELS,
 } from '../services/nutritionCalc';
 import DateStrip from '../components/home/DateStrip';
@@ -63,8 +64,8 @@ const HomePage: React.FC = () => {
   const waterMl = getWaterForDate(selectedDate);
   const streakDays = useMemo(() => calculateStreakDays(meals), [meals]);
 
-  const hasZhipuKey = Boolean(aiConfig.apiKey?.trim());
-  const aiChipLabel = hasZhipuKey ? '智谱识图 · 已就绪' : '配置免费智谱 Key';
+  const hasZhipuKey = Boolean(getEffectiveApiKey(aiConfig));
+  const aiChipLabel = hasZhipuKey ? '智谱识图 · 已就绪' : '配置智谱 Key';
 
   const handleToggleTheme = () => {
     triggerHaptic(6);
