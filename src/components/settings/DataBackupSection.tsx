@@ -130,21 +130,16 @@ const DataBackupSection: React.FC = () => {
       <div className="card-surface rounded-[24px] p-4 space-y-3.5">
         {/* Local-first Privacy Badge */}
         <div
-          className="rounded-2xl px-3.5 py-3 flex items-start gap-2.5"
+          className="rounded-2xl px-3.5 py-2.5 flex items-center gap-2"
           style={{
             backgroundColor: 'color-mix(in srgb, var(--emerald) 10%, var(--surface-subtle))',
             border: '1px solid color-mix(in srgb, var(--emerald) 24%, var(--border))',
           }}
         >
-          <Lock className="w-4 h-4 shrink-0 text-[var(--emerald)] mt-0.5" />
-          <div>
-            <p className="text-[13px] font-semibold text-[var(--text)]">
-              100% 本地优先隐私保护
-            </p>
-            <p className="text-[11.5px] text-[var(--text-secondary)] mt-0.5 leading-relaxed">
-              所有饮食、照片缩略图、体重与喝水数据仅存在你的设备本地 IndexedDB，无账号云端追踪。导出 JSON 自动剔除 AI API Key，可安心归档。
-            </p>
-          </div>
+          <Lock className="w-4 h-4 shrink-0 text-[var(--emerald)]" />
+          <span className="text-[13px] font-semibold text-[var(--text)]">
+            100% 本地优先隐私保护
+          </span>
         </div>
 
         {/* Export / Import Buttons */}
@@ -153,7 +148,7 @@ const DataBackupSection: React.FC = () => {
             type="button"
             disabled={isBusy}
             onClick={() => void handleExportJSON()}
-            className="press-scale w-full min-h-[48px] rounded-2xl px-4 flex items-center justify-between text-left"
+            className="press-scale w-full min-h-[46px] rounded-2xl px-4 flex items-center justify-between text-left"
             style={{
               backgroundColor: 'var(--surface-subtle)',
               color: 'var(--text)',
@@ -161,13 +156,8 @@ const DataBackupSection: React.FC = () => {
             }}
           >
             <div className="flex items-center gap-2.5">
-              <Download className="w-4 h-4 text-[var(--text-secondary)]" />
-              <div>
-                <p className="text-[14px] font-semibold leading-tight">导出 JSON 完整备份</p>
-                <p className="text-[11px] text-[var(--text-tertiary)] mt-0.5">
-                  包含饮食、目标、自定义食库、体重与饮水
-                </p>
-              </div>
+              <Download className="w-4 h-4 shrink-0 text-[var(--text-secondary)]" />
+              <span className="text-[14px] font-semibold">导出 JSON 完整备份</span>
             </div>
             <span className="text-[12px] font-medium text-[var(--text-secondary)]">.json</span>
           </button>
@@ -179,7 +169,7 @@ const DataBackupSection: React.FC = () => {
               triggerHaptic(6);
               fileInputRef.current?.click();
             }}
-            className="press-scale w-full min-h-[48px] rounded-2xl px-4 flex items-center justify-between text-left"
+            className="press-scale w-full min-h-[46px] rounded-2xl px-4 flex items-center justify-between text-left"
             style={{
               backgroundColor: 'var(--surface-subtle)',
               color: 'var(--text)',
@@ -187,13 +177,8 @@ const DataBackupSection: React.FC = () => {
             }}
           >
             <div className="flex items-center gap-2.5">
-              <Upload className="w-4 h-4 text-[var(--text-secondary)]" />
-              <div>
-                <p className="text-[14px] font-semibold leading-tight">导入 JSON 备份恢复</p>
-                <p className="text-[11px] text-[var(--text-tertiary)] mt-0.5">
-                  换机恢复数据，同时保留你现有的 AI Key
-                </p>
-              </div>
+              <Upload className="w-4 h-4 shrink-0 text-[var(--text-secondary)]" />
+              <span className="text-[14px] font-semibold">导入 JSON 备份恢复</span>
             </div>
             <span className="text-[12px] font-medium text-[var(--text-secondary)]">选择文件</span>
           </button>
@@ -202,7 +187,7 @@ const DataBackupSection: React.FC = () => {
             type="button"
             disabled={isBusy}
             onClick={handleExportCSV}
-            className="press-scale w-full min-h-[48px] rounded-2xl px-4 flex items-center justify-between text-left"
+            className="press-scale w-full min-h-[46px] rounded-2xl px-4 flex items-center justify-between text-left"
             style={{
               backgroundColor: 'var(--surface-subtle)',
               color: 'var(--text)',
@@ -210,13 +195,8 @@ const DataBackupSection: React.FC = () => {
             }}
           >
             <div className="flex items-center gap-2.5">
-              <FileSpreadsheet className="w-4 h-4 text-[var(--text-secondary)]" />
-              <div>
-                <p className="text-[14px] font-semibold leading-tight">导出饮食 CSV 表格</p>
-                <p className="text-[11px] text-[var(--text-tertiary)] mt-0.5">
-                  支持 Excel / Numbers 中文直接打开分析
-                </p>
-              </div>
+              <FileSpreadsheet className="w-4 h-4 shrink-0 text-[var(--text-secondary)]" />
+              <span className="text-[14px] font-semibold">导出饮食 CSV 表格</span>
             </div>
             <span className="text-[12px] font-medium text-[var(--text-secondary)]">.csv</span>
           </button>
