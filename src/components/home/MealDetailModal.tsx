@@ -15,6 +15,7 @@ import { CHINESE_FOODS, searchFoodDatabase } from '../../data/chineseFoods';
 import {
   calculateHealthScore,
   dishFromFoodDB,
+  isOilAdjustableCategory,
   MEAL_TYPE_LABELS,
   recalculateDishItem,
   recalculateMealTotals,
@@ -30,7 +31,7 @@ const OIL_OPTIONS: Array<{ value: CookingOilLevel; label: string }> = [
   { value: 'heavy', label: '偏油' },
 ];
 
-const MEAL_TYPES: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack'];
+const MEAL_TYPES: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack', 'late_night'];
 
 export const MealDetailModal: React.FC = () => {
   const {
@@ -452,7 +453,7 @@ export const MealDetailModal: React.FC = () => {
               <span className="block text-[11px] font-semibold text-[var(--text-secondary)] mb-1.5">
                 餐别分类
               </span>
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-5 gap-1.5">
                 {MEAL_TYPES.map((type) => {
                   const active = mealType === type;
                   return (
@@ -463,7 +464,7 @@ export const MealDetailModal: React.FC = () => {
                         triggerHaptic(6);
                         setMealType(type);
                       }}
-                      className="press-scale h-8 rounded-full text-[12px] font-semibold transition-colors"
+                      className="press-scale h-8 rounded-full text-[11px] font-semibold transition-colors whitespace-nowrap"
                       style={{
                         backgroundColor: active
                           ? 'var(--accent)'
@@ -760,44 +761,57 @@ export const MealDetailModal: React.FC = () => {
                       </button>
                     </div>
 
-                    {/* Oil Level Segmented Control */}
-                    <div
-                      className="inline-flex items-center rounded-full p-0.5"
-                      style={{
-                        backgroundColor: 'var(--surface-subtle)',
-                        border: '1px solid var(--border)',
-                      }}
-                    >
-                      {OIL_OPTIONS.map((opt) => {
-                        const active = dish.oilLevel === opt.value;
-                        const activeBg =
-                          opt.value === 'light'
-                            ? 'color-mix(in srgb, var(--emerald) 18%, var(--surface))'
-                            : opt.value === 'heavy'
-                              ? 'color-mix(in srgb, var(--danger) 18%, var(--surface))'
-                              : 'var(--accent)';
-                        const activeFg =
-                          opt.value === 'light'
-                            ? 'var(--emerald)'
-                            : opt.value === 'heavy'
-                              ? 'var(--danger)'
-                              : 'var(--accent-fg)';
-                        return (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            onClick={() => handleOilChange(dish.id, opt.value)}
-                            className="press-scale rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors"
-                            style={{
-                              backgroundColor: active ? activeBg : 'transparent',
-                              color: active ? activeFg : 'var(--text-secondary)',
-                            }}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
+                    {/* Oil Level Segmented Control (category-aware) */}
+                    {isOilAdjustableCategory(dish.category) ? (
+                      <div
+                        className="inline-flex items-center rounded-full p-0.5"
+                        style={{
+                          backgroundColor: 'var(--surface-subtle)',
+                          border: '1px solid var(--border)',
+                        }}
+                      >
+                        {OIL_OPTIONS.map((opt) => {
+                          const active = dish.oilLevel === opt.value;
+                          const activeBg =
+                            opt.value === 'light'
+                              ? 'color-mix(in srgb, var(--emerald) 18%, var(--surface))'
+                              : opt.value === 'heavy'
+                                ? 'color-mix(in srgb, var(--danger) 18%, var(--surface))'
+                                : 'var(--accent)';
+                          const activeFg =
+                            opt.value === 'light'
+                              ? 'var(--emerald)'
+                              : opt.value === 'heavy'
+                                ? 'var(--danger)'
+                                : 'var(--accent-fg)';
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => handleOilChange(dish.id, opt.value)}
+                              className="press-scale rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors"
+                              style={{
+                                backgroundColor: active ? activeBg : 'transparent',
+                                color: active ? activeFg : 'var(--text-secondary)',
+                              }}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <span
+                        className="inline-flex items-center rounded-full px-3 h-7 text-[11px] font-medium"
+                        style={{
+                          backgroundColor: 'var(--surface-subtle)',
+                          color: 'var(--text-tertiary)',
+                          border: '1px solid var(--border)',
+                        }}
+                      >
+                        无需调油
+                      </span>
+                    )}
                   </div>
                 </div>
                 );

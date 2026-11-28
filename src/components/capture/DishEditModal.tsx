@@ -18,6 +18,7 @@ import { useApp } from '../../context/AppContext';
 import { lookupSingleDishNutrition } from '../../services/aiVision';
 import {
   dishFromFoodDB,
+  isOilAdjustableCategory,
   recalculateDishItem,
   ZHIPU_DEFAULT_BASE_URL,
   ZHIPU_DEFAULT_MODEL,
@@ -37,10 +38,12 @@ const QUICK_REPLACE_CHIPS = [
   '金枪鱼',
   '鸡胸肉',
   '温泉蛋',
-  '烤牛肉',
+  '肥牛卷',
+  '羊肉串',
   '肉酱焗饭',
+  '伯牙绝弦',
+  '生椰拿铁',
   '油醋汁',
-  '千岛酱',
   '白米饭',
 ];
 
@@ -76,18 +79,20 @@ function buildEditedDish(
   const safeF = round1(Math.max(0, fat));
   const safeFiber = round1(Math.max(0, fiber));
 
+  const oilAdjustable = isOilAdjustableCategory(original.category);
+  const effectiveOil: CookingOilLevel = oilAdjustable ? oilLevel : 'normal';
   const portionRatio = safeGrams / 150;
   let baseCal = safeCal;
   let baseFat = safeF;
 
-  if (oilLevel === 'heavy') {
+  if (oilAdjustable && effectiveOil === 'heavy') {
     const extraFat = 6 * portionRatio;
     const extraCal = 54 * portionRatio;
     if (safeF >= extraFat + 0.5 && safeCal >= extraCal + 10) {
       baseFat = safeF - extraFat;
       baseCal = safeCal - extraCal;
     }
-  } else if (oilLevel === 'light' && safeF > 0) {
+  } else if (oilAdjustable && effectiveOil === 'light' && safeF > 0) {
     const maxCap = (35 / 9) * portionRatio;
     const restoredFat = Math.min(safeF / 0.85 - safeF, maxCap);
     baseFat = safeF + restoredFat;
@@ -102,7 +107,7 @@ function buildEditedDish(
     baseGrams: safeGrams,
     portionLabel: `${safeGrams}g`,
     multiplier: 1,
-    oilLevel,
+    oilLevel: effectiveOil,
     baseMacros: {
       calories: round1(baseCal),
       protein: safeP,
@@ -550,32 +555,41 @@ export const DishEditModal: React.FC<DishEditModalProps> = ({
                   <label className="block text-[12px] font-semibold text-[var(--text-secondary)]">
                     烹调油度
                   </label>
-                  <div
-                    className="grid grid-cols-3 gap-1 p-1 rounded-2xl min-h-[44px]"
-                    style={{ backgroundColor: 'var(--surface-subtle)' }}
-                  >
-                    {OIL_OPTIONS.map((opt) => {
-                      const active = customOil === opt.value;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => {
-                            triggerHaptic(4);
-                            setCustomOil(opt.value);
-                          }}
-                          className="rounded-xl text-[12px] font-semibold transition-all"
-                          style={{
-                            backgroundColor: active ? 'var(--surface)' : 'transparent',
-                            color: active ? 'var(--text)' : 'var(--text-secondary)',
-                            boxShadow: active ? 'var(--shadow-card)' : 'none',
-                          }}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {isOilAdjustableCategory(dish.category) ? (
+                    <div
+                      className="grid grid-cols-3 gap-1 p-1 rounded-2xl min-h-[44px]"
+                      style={{ backgroundColor: 'var(--surface-subtle)' }}
+                    >
+                      {OIL_OPTIONS.map((opt) => {
+                        const active = customOil === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => {
+                              triggerHaptic(4);
+                              setCustomOil(opt.value);
+                            }}
+                            className="rounded-xl text-[12px] font-semibold transition-all"
+                            style={{
+                              backgroundColor: active ? 'var(--surface)' : 'transparent',
+                              color: active ? 'var(--text)' : 'var(--text-secondary)',
+                              boxShadow: active ? 'var(--shadow-card)' : 'none',
+                            }}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div
+                      className="min-h-[44px] rounded-2xl px-3 flex items-center justify-center text-[12px] font-medium text-[var(--text-tertiary)]"
+                      style={{ backgroundColor: 'var(--surface-subtle)' }}
+                    >
+                      本类无需调油
+                    </div>
+                  )}
                 </div>
               </div>
 

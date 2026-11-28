@@ -21,6 +21,7 @@ import {
   dishFromFoodDB,
   getEffectiveApiKey,
   getLocalDateStr,
+  isOilAdjustableCategory,
   MEAL_TYPE_LABELS,
   recalculateDishItem,
   recalculateMealTotals,
@@ -56,7 +57,7 @@ const OIL_OPTIONS: Array<{ value: CookingOilLevel; label: string }> = [
   { value: 'heavy', label: '偏油' },
 ];
 
-const MEAL_TYPES: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack'];
+const MEAL_TYPES: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack', 'late_night'];
 
 const FIX_SUGGESTIONS = [
   '米饭只吃了一半',
@@ -317,9 +318,9 @@ const MealReviewEditor: React.FC<MealReviewEditorProps> = ({
             </div>
           </div>
 
-          {/* MealType 4-pill selector */}
+          {/* MealType 5-pill selector */}
           <div
-            className="grid grid-cols-4 gap-1.5 p-1 rounded-2xl"
+            className="grid grid-cols-5 gap-1 p-1 rounded-2xl"
             style={{ backgroundColor: 'var(--surface-subtle)' }}
           >
             {MEAL_TYPES.map((mt) => {
@@ -332,7 +333,7 @@ const MealReviewEditor: React.FC<MealReviewEditorProps> = ({
                     triggerHaptic(5);
                     setMealType(mt);
                   }}
-                  className="press-scale min-h-[38px] rounded-xl text-[13px] font-semibold transition-all"
+                  className="press-scale min-h-[38px] rounded-xl px-1 text-[12.5px] font-semibold whitespace-nowrap transition-all"
                   style={{
                     backgroundColor: active ? 'var(--surface)' : 'transparent',
                     color: active ? 'var(--text)' : 'var(--text-secondary)',
@@ -709,36 +710,45 @@ const MealReviewEditor: React.FC<MealReviewEditorProps> = ({
                     </button>
                   </div>
 
-                  {/* Chinese Cooking Oil Level Toggle */}
-                  <div
-                    className="flex items-center gap-0.5 rounded-xl p-1 flex-1 max-w-[175px]"
-                    style={{ backgroundColor: 'var(--surface-subtle)' }}
-                  >
-                    {OIL_OPTIONS.map((opt) => {
-                      const active = dish.oilLevel === opt.value;
-                      const activeColor =
-                        opt.value === 'light'
-                          ? 'var(--emerald)'
-                          : opt.value === 'heavy'
-                            ? 'var(--carbs)'
-                            : 'var(--text)';
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() => handleOilChange(dish.id, opt.value)}
-                          className="press-scale flex-1 min-h-[32px] rounded-lg text-[11.5px] font-semibold transition-all"
-                          style={{
-                            backgroundColor: active ? 'var(--surface)' : 'transparent',
-                            color: active ? activeColor : 'var(--text-secondary)',
-                            boxShadow: active ? 'var(--shadow-card)' : 'none',
-                          }}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
+                  {/* Chinese Cooking Oil Level Toggle (only for oil-adjustable categories) */}
+                  {isOilAdjustableCategory(dish.category) ? (
+                    <div
+                      className="flex items-center gap-0.5 rounded-xl p-1 flex-1 max-w-[175px]"
+                      style={{ backgroundColor: 'var(--surface-subtle)' }}
+                    >
+                      {OIL_OPTIONS.map((opt) => {
+                        const active = dish.oilLevel === opt.value;
+                        const activeColor =
+                          opt.value === 'light'
+                            ? 'var(--emerald)'
+                            : opt.value === 'heavy'
+                              ? 'var(--carbs)'
+                              : 'var(--text)';
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => handleOilChange(dish.id, opt.value)}
+                            className="press-scale flex-1 min-h-[32px] rounded-lg text-[11.5px] font-semibold transition-all"
+                            style={{
+                              backgroundColor: active ? 'var(--surface)' : 'transparent',
+                              color: active ? activeColor : 'var(--text-secondary)',
+                              boxShadow: active ? 'var(--shadow-card)' : 'none',
+                            }}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <span
+                      className="rounded-xl px-3 min-h-[38px] inline-flex items-center justify-center text-[11.5px] font-medium text-[var(--text-tertiary)] shrink-0"
+                      style={{ backgroundColor: 'var(--surface-subtle)' }}
+                    >
+                      本类无需调油
+                    </span>
+                  )}
                 </div>
 
                 {dish.notes && (

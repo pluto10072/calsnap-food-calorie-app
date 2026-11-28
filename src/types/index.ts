@@ -1,4 +1,4 @@
-export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack';
+export type MealType = 'breakfast' | 'lunch' | 'dinner' | 'snack' | 'late_night';
 export type CookingOilLevel = 'light' | 'normal' | 'heavy';
 export type GoalMode = 'lose' | 'maintain' | 'gain';
 export type ActivityLevel = 'sedentary' | 'light' | 'moderate' | 'active' | 'very_active';
@@ -63,14 +63,19 @@ export interface FoodPortionUnit {
 
 export type FoodCategory =
   | 'staple'
-  | 'meat'
-  | 'vegetable'
+  | 'breakfast'
   | 'home_dish'
   | 'noodle_soup'
+  | 'hotpot_bbq'
+  | 'western_jp_kr'
+  | 'fast_food'
+  | 'meat'
+  | 'vegetable'
   | 'drink'
   | 'fruit'
+  | 'baking_dessert'
+  | 'sauce_oil'
   | 'snack'
-  | 'fast_food'
   | 'custom';
 
 export interface FoodDBItem {

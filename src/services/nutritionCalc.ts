@@ -42,7 +42,7 @@ export const AI_PROVIDER_PRESETS: Record<AIProviderId, AIProviderPreset> = {
     defaultModel: 'demo-cn-v1',
     suggestedModels: ['demo-cn-v1'],
     setupHint:
-      '无需联网与 API Key，拍照会返回真实感中餐示例，文字记餐使用内置 160+ 中餐词库解析。随时可切换为免费 Gemini 或智谱 GLM-4V-Flash 开启真实 AI 识图。',
+      '无需联网与 API Key，拍照会返回真实感中餐示例，文字记餐使用内置 320+ 权威饮食词库解析。随时可切换为免费 Gemini 或智谱 GLM-4V-Flash 开启真实 AI 识图。',
     corsFriendly: true,
   },
   zhipu: {
@@ -147,7 +147,7 @@ export const DEFAULT_PROFILE: UserProfile = {
   onboarded: false,
 };
 
-export const APP_VERSION = '1.3.0';
+export const APP_VERSION = '1.4.0';
 export const ZHIPU_DEFAULT_BASE_URL = 'https://open.bigmodel.cn/api/paas/v4';
 export const ZHIPU_DEFAULT_MODEL = 'glm-4v-flash';
 export const ZHIPU_FALLBACK_MODELS = [
@@ -219,6 +219,7 @@ export const MEAL_TYPE_LABELS: Record<MealType, string> = {
   lunch: '午餐',
   dinner: '晚餐',
   snack: '加餐',
+  late_night: '夜宵',
 };
 
 export const OIL_LEVEL_LABELS: Record<CookingOilLevel, string> = {
@@ -226,6 +227,138 @@ export const OIL_LEVEL_LABELS: Record<CookingOilLevel, string> = {
   normal: '正常家常',
   heavy: '重油外卖',
 };
+
+const NON_OIL_ADJUSTABLE_CATEGORIES = new Set<string>([
+  'drink',
+  'fruit',
+  'baking_dessert',
+  'snack',
+  'sauce_oil',
+]);
+
+/**
+ * Returns whether a food category supports Chinese cooking-oil adjustment
+ * (`light` / `normal` / `heavy`). Non-cooked or fixed-recipe categories
+ * (drinks, fruits, baking/desserts, snacks, sauces/oils) return `false`.
+ */
+export function isOilAdjustableCategory(category?: string): boolean {
+  if (!category) return true;
+  return !NON_OIL_ADJUSTABLE_CATEGORIES.has(category);
+}
+
+function getCategoryOilProfile(category?: string): {
+  heavyFatPer150g: number;
+  lightFatReductionRate: number;
+  lightMaxCalPer150g: number;
+} {
+  if (category === 'hotpot_bbq' || category === 'home_dish') {
+    return {
+      heavyFatPer150g: 8.5,
+      lightFatReductionRate: 0.18,
+      lightMaxCalPer150g: 40,
+    };
+  }
+  if (
+    category === 'noodle_soup' ||
+    category === 'breakfast' ||
+    category === 'western_jp_kr' ||
+    category === 'fast_food'
+  ) {
+    return {
+      heavyFatPer150g: 6.5,
+      lightFatReductionRate: 0.15,
+      lightMaxCalPer150g: 35,
+    };
+  }
+  return {
+    heavyFatPer150g: 5.5,
+    lightFatReductionRate: 0.15,
+    lightMaxCalPer150g: 32,
+  };
+}
+
+/**
+ * Category-aware cooking-oil adjustment delta relative to the `'normal'` baseline.
+ * - Non-oil categories (`drink`, `fruit`, `baking_dessert`, `snack`, `sauce_oil`): `{ deltaFat: 0, deltaCal: 0 }`
+ * - `hotpot_bbq` & `home_dish`: heavy `+8.5g fat (+76.5 kcal)/150g`, light `-18% fat (cap 40 kcal/150g)`
+ * - `noodle_soup`, `breakfast`, `western_jp_kr`, `fast_food`: heavy `+6.5g fat (+58.5 kcal)/150g`, light `-15% fat (cap 35 kcal/150g)`
+ * - `meat`, `vegetable`, `staple`, `custom`, default: heavy `+5.5g fat (+49.5 kcal)/150g`, light `-15% fat (cap 32 kcal/150g)`
+ */
+export function getCategoryOilDelta(
+  category: string | undefined,
+  oilLevel: CookingOilLevel,
+  portionGrams: number,
+  baseFat: number
+): { deltaFat: number; deltaCal: number } {
+  if (!isOilAdjustableCategory(category) || oilLevel === 'normal') {
+    return { deltaFat: 0, deltaCal: 0 };
+  }
+
+  const portionRatio = Math.max(0, portionGrams) / 150;
+  const profile = getCategoryOilProfile(category);
+
+  if (oilLevel === 'heavy') {
+    const deltaFat = profile.heavyFatPer150g * portionRatio;
+    return {
+      deltaFat,
+      deltaCal: deltaFat * 9,
+    };
+  }
+
+  // oilLevel === 'light'
+  const safeBaseFat = Math.max(0, baseFat);
+  const maxFatCap = (profile.lightMaxCalPer150g / 9) * portionRatio;
+  const fatReduction = Math.min(safeBaseFat * profile.lightFatReductionRate, maxFatCap);
+  return {
+    deltaFat: -fatReduction,
+    deltaCal: -(fatReduction * 9),
+  };
+}
+
+/**
+ * Back-normalizes displayed calories & fat from a dish's initial `oilLevel`
+ * to its `'normal'` baseline so toggling oil levels afterwards produces accurate,
+ * double-count-free deterministic deltas matching `getCategoryOilDelta`.
+ */
+export function backNormalizeBaseMacrosForOil(
+  category: string | undefined,
+  oilLevel: CookingOilLevel,
+  portionGrams: number,
+  displayedCal: number,
+  displayedFat: number
+): { baseCal: number; baseFat: number } {
+  if (!isOilAdjustableCategory(category) || oilLevel === 'normal') {
+    return { baseCal: displayedCal, baseFat: displayedFat };
+  }
+
+  const portionRatio = Math.max(0, portionGrams) / 150;
+  const profile = getCategoryOilProfile(category);
+
+  if (oilLevel === 'heavy') {
+    const extraFat = profile.heavyFatPer150g * portionRatio;
+    const extraCal = extraFat * 9;
+    if (displayedFat >= extraFat + 0.5 && displayedCal >= extraCal + 10) {
+      return {
+        baseFat: displayedFat - extraFat,
+        baseCal: displayedCal - extraCal,
+      };
+    }
+    return { baseCal: displayedCal, baseFat: displayedFat };
+  }
+
+  // oilLevel === 'light'
+  if (displayedFat > 0) {
+    const maxCap = (profile.lightMaxCalPer150g / 9) * portionRatio;
+    const rate = profile.lightFatReductionRate;
+    const restoredFat = Math.min(displayedFat / (1 - rate) - displayedFat, maxCap);
+    return {
+      baseFat: displayedFat + restoredFat,
+      baseCal: displayedCal + restoredFat * 9,
+    };
+  }
+
+  return { baseCal: displayedCal, baseFat: displayedFat };
+}
 
 function round1(val: number): number {
   return Math.round(val * 10) / 10;
@@ -250,8 +383,9 @@ export function getLocalDateStr(date: Date = new Date()): string {
  * Suggest meal type based on local wall-clock time:
  * 05:00 - 09:59 -> breakfast
  * 10:00 - 14:30 -> lunch
- * 17:00 - 21:00 -> dinner
- * otherwise -> snack
+ * 17:00 - 20:59 -> dinner
+ * 21:00 - 04:59 -> late_night
+ * 14:31 - 16:59 -> snack
  */
 export function suggestMealTypeByTime(date: Date = new Date()): MealType {
   const totalMinutes = date.getHours() * 60 + date.getMinutes();
@@ -261,8 +395,11 @@ export function suggestMealTypeByTime(date: Date = new Date()): MealType {
   if (totalMinutes >= 10 * 60 && totalMinutes <= 14 * 60 + 30) {
     return 'lunch';
   }
-  if (totalMinutes >= 17 * 60 && totalMinutes <= 21 * 60) {
+  if (totalMinutes >= 17 * 60 && totalMinutes < 21 * 60) {
     return 'dinner';
+  }
+  if (totalMinutes >= 21 * 60 || totalMinutes < 5 * 60) {
+    return 'late_night';
   }
   return 'snack';
 }
@@ -362,12 +499,7 @@ export function calculateRecommendedTargets(
 
 /**
  * Deterministically recalculates a dish's displayed grams & macros
- * from its baseGrams, baseMacros, multiplier, and Chinese cooking oil level.
- *
- * Oil adjustments (relative to 'normal' baseline):
- * - 'light': reduces fat by 15%, capped at -35 kcal per 150g portion
- * - 'normal': no adjustment (0)
- * - 'heavy': adds +6g fat (+54 kcal) per 150g portion
+ * from its baseGrams, baseMacros, multiplier, category, and cooking oil level.
  */
 export function recalculateDishItem(item: DishItem): DishItem {
   const multiplier = clamp(Number.isFinite(item.multiplier) ? item.multiplier : 1, 0.1, 10);
@@ -386,22 +518,18 @@ export function recalculateDishItem(item: DishItem): DishItem {
   const scaledF = baseF * multiplier;
   const scaledFiber = baseFiber * multiplier;
 
-  const portionRatio = portionGrams / 150;
-  let finalFat = scaledF;
-  let finalCal = scaledCal;
+  const { deltaFat, deltaCal } = getCategoryOilDelta(
+    item.category,
+    item.oilLevel,
+    portionGrams,
+    scaledF
+  );
 
-  if (item.oilLevel === 'light') {
-    const maxFatCap = (35 / 9) * portionRatio;
-    const fatReduction = Math.min(scaledF * 0.15, maxFatCap);
-    const calReduction = Math.min(scaledCal * 0.25, fatReduction * 9);
-    finalFat = Math.max(0, scaledF - fatReduction);
-    finalCal = Math.max(0, scaledCal - calReduction);
-  } else if (item.oilLevel === 'heavy') {
-    const extraFat = 6 * portionRatio;
-    const extraCal = 54 * portionRatio;
-    finalFat = scaledF + extraFat;
-    finalCal = scaledCal + extraCal;
-  }
+  const finalFat = Math.max(0, scaledF + deltaFat);
+  const finalCal =
+    deltaCal < 0
+      ? Math.max(0, scaledCal - Math.min(scaledCal * 0.25, Math.abs(deltaCal)))
+      : Math.max(0, scaledCal + deltaCal);
 
   return {
     ...item,
@@ -477,25 +605,17 @@ export function dishFromFoodDB(
   const dbF = food.fatPer100g * factor;
   const dbFiber = (food.fiberPer100g ?? 0) * factor;
 
-  const oilLevel: CookingOilLevel = food.defaultOilLevel ?? 'normal';
-  const portionRatio = targetGrams / 150;
+  const oilLevel: CookingOilLevel = isOilAdjustableCategory(food.category)
+    ? (food.defaultOilLevel ?? 'normal')
+    : 'normal';
 
-  let baseCal = dbCal;
-  let baseF = dbF;
-
-  if (oilLevel === 'heavy') {
-    const extraFat = 6 * portionRatio;
-    const extraCal = 54 * portionRatio;
-    if (dbF >= extraFat + 0.5 && dbCal >= extraCal + 10) {
-      baseF = dbF - extraFat;
-      baseCal = dbCal - extraCal;
-    }
-  } else if (oilLevel === 'light' && dbF > 0) {
-    const maxCap = (35 / 9) * portionRatio;
-    const restoredFat = Math.min(dbF / 0.85 - dbF, maxCap);
-    baseF = dbF + restoredFat;
-    baseCal = dbCal + restoredFat * 9;
-  }
+  const { baseCal, baseFat: baseF } = backNormalizeBaseMacrosForOil(
+    food.category,
+    oilLevel,
+    targetGrams,
+    dbCal,
+    dbF
+  );
 
   const draft: DishItem = {
     id: createDishId('db'),
@@ -573,16 +693,20 @@ export function calculateHealthScore(totals: MacroNutrients, items: DishItem[]):
 
   // Cooking oil & dish composition
   if (items.length > 0) {
-    const heavyCount = items.filter((i) => i.oilLevel === 'heavy').length;
-    const lightCount = items.filter((i) => i.oilLevel === 'light').length;
+    const heavyCount = items.filter(
+      (i) => isOilAdjustableCategory(i.category) && i.oilLevel === 'heavy'
+    ).length;
+    const lightCount = items.filter(
+      (i) => isOilAdjustableCategory(i.category) && i.oilLevel === 'light'
+    ).length;
     const hasVegOrFruit = items.some(
       (i) =>
         i.category === 'vegetable' ||
         i.category === 'fruit' ||
-        /西兰花|青菜|生菜|时蔬|黄瓜|菠菜|番茄|沙拉|菜心|木耳|海带|苹果|蓝莓|草莓|橙/.test(i.name)
+        /西兰花|青菜|生菜|时蔬|黄瓜|菠菜|番茄|沙拉|菜心|木耳|海带|苹果|蓝莓|草莓|橙|芦笋|秋葵|火龙果|猕猴桃/.test(i.name)
     );
     const hasJunk = items.some((i) =>
-      /薯片|炸薯条|巨无霸|炸鸡|辣鸡翅|油条|珍珠奶茶（全糖）|可乐（含糖/.test(i.name)
+      /薯片|炸薯条|巨无霸|炸鸡|辣鸡翅|油条|珍珠奶茶（全糖）|黑糖波霸|可乐（含糖|甜甜圈|奶油泡芙/.test(i.name)
     );
 
     if (hasVegOrFruit) score += 0.7;

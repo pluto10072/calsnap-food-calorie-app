@@ -1,31 +1,23 @@
-import type { CookingOilLevel, FoodCategory, FoodDBItem, FoodPortionUnit } from '../types';
+import type { FoodCategory, FoodDBItem, FoodPortionUnit } from '../types';
+import { EXTENDED_FOOD_SEEDS, type CompactFoodSeed } from './extendedFoods';
 
 export const FOOD_CATEGORY_LABELS: Record<FoodCategory, string> = {
-  staple: '主食谷物',
-  home_dish: '家常菜',
+  staple: '主食谷薯',
+  breakfast: '中式早餐',
+  home_dish: '家常炒菜',
   noodle_soup: '面食汤粉',
-  meat: '肉蛋奶豆',
+  hotpot_bbq: '火锅烧烤',
+  western_jp_kr: '西餐日韩',
+  fast_food: '快餐轻食',
+  meat: '肉蛋海鲜',
   vegetable: '蔬菜菌菇',
-  drink: '茶咖饮品',
-  fast_food: '轻食快餐',
-  fruit: '新鲜水果',
+  drink: '奶茶咖啡',
+  fruit: '水果鲜果',
+  baking_dessert: '烘焙甜品',
+  sauce_oil: '酱料油脂',
   snack: '零食坚果',
   custom: '自定义',
 };
-
-interface CompactFoodSeed {
-  id: string;
-  name: string;
-  aliases: string[];
-  category: FoodCategory;
-  kcal: number;
-  p: number;
-  c: number;
-  f: number;
-  fiber?: number;
-  portions: FoodPortionUnit[];
-  oil?: CookingOilLevel;
-}
 
 function buildFoodItem(seed: CompactFoodSeed): FoodDBItem {
   const has100g = seed.portions.some((u) => u.grams === 100 && u.label.includes('100'));
@@ -180,7 +172,7 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
     id: 'cn_whole_wheat_toast',
     name: '全麦吐司',
     aliases: ['全麦面包', '吐司', '切片面包', 'quanmaitusi', 'toast'],
-    category: 'staple',
+    category: 'baking_dessert',
     kcal: 246,
     p: 9.5,
     c: 43.0,
@@ -194,8 +186,8 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
   {
     id: 'cn_pork_baozi',
     name: '鲜肉包子',
-    aliases: ['肉包', '猪肉包', '包子', '小笼包', 'roubao', 'baozi'],
-    category: 'staple',
+    aliases: ['肉包', '猪肉包', '包子', 'roubao', 'baozi'],
+    category: 'breakfast',
     kcal: 227,
     p: 8.5,
     c: 31.2,
@@ -204,14 +196,13 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
     portions: [
       { label: '1个 (85g)', grams: 85 },
       { label: '2个 (170g)', grams: 170 },
-      { label: '小笼包1笼6个 (150g)', grams: 150 },
     ],
   },
   {
     id: 'cn_veg_baozi',
     name: '素菜包子',
     aliases: ['菜包', '香菇青菜包', '酸菜包', 'caibao', 'sucaibao'],
-    category: 'staple',
+    category: 'breakfast',
     kcal: 175,
     p: 5.6,
     c: 31.8,
@@ -226,7 +217,7 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
     id: 'cn_youtiao',
     name: '油条',
     aliases: ['炸油条', '大油条', 'youtiao'],
-    category: 'staple',
+    category: 'breakfast',
     kcal: 388,
     p: 6.9,
     c: 51.0,
@@ -258,8 +249,8 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
   {
     id: 'cn_panfried_dumplings',
     name: '煎饺/锅贴',
-    aliases: ['煎饺', '锅贴', '生煎', 'jianjiao', 'guotie'],
-    category: 'staple',
+    aliases: ['煎饺', '锅贴', 'jianjiao', 'guotie'],
+    category: 'breakfast',
     kcal: 268,
     p: 8.6,
     c: 29.8,
@@ -275,7 +266,7 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
     id: 'cn_oatmeal',
     name: '燕麦粥（熟）',
     aliases: ['燕麦', '麦片', '即食燕麦', '隔夜燕麦', 'yanmai', 'oatmeal'],
-    category: 'staple',
+    category: 'breakfast',
     kcal: 68,
     p: 2.5,
     c: 12.0,
@@ -289,8 +280,8 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
   {
     id: 'cn_millet_porridge',
     name: '小米粥',
-    aliases: ['小米稀饭', '南瓜小米粥', 'xiaomizhou'],
-    category: 'staple',
+    aliases: ['小米稀饭', 'xiaomizhou'],
+    category: 'breakfast',
     kcal: 46,
     p: 1.4,
     c: 8.4,
@@ -304,8 +295,8 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
   {
     id: 'cn_white_congee',
     name: '白粥/大米粥',
-    aliases: ['白粥', '稀饭', '米粥', '皮蛋瘦肉粥底', 'baizhou', 'xifan'],
-    category: 'staple',
+    aliases: ['白粥', '稀饭', '米粥', 'baizhou', 'xifan'],
+    category: 'breakfast',
     kcal: 46,
     p: 1.1,
     c: 9.9,
@@ -320,7 +311,7 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
     id: 'cn_shouzhuabing',
     name: '手抓饼（加蛋）',
     aliases: ['手抓饼', '台湾手抓饼', 'shouzhuabing'],
-    category: 'staple',
+    category: 'breakfast',
     kcal: 312,
     p: 8.2,
     c: 37.5,
@@ -335,8 +326,8 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
   {
     id: 'cn_jianbing',
     name: '煎饼果子',
-    aliases: ['煎饼', '杂粮煎饼', '山东煎饼', 'jianbingguozi', 'jianbing'],
-    category: 'staple',
+    aliases: ['煎饼', '天津煎饼', '山东煎饼', 'jianbingguozi', 'jianbing'],
+    category: 'breakfast',
     kcal: 245,
     p: 8.1,
     c: 32.0,
@@ -352,7 +343,7 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
     id: 'cn_scallion_pancake',
     name: '葱油饼',
     aliases: ['老上海葱油饼', '油饼', 'congyoubing'],
-    category: 'staple',
+    category: 'breakfast',
     kcal: 302,
     p: 6.8,
     c: 42.5,
@@ -1303,8 +1294,8 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
   {
     id: 'cn_pan_steak',
     name: '香煎牛排',
-    aliases: ['牛排', '西冷牛排', '菲力牛排', 'niupai', 'steak'],
-    category: 'meat',
+    aliases: ['牛排', '煎牛排', 'niupai', 'steak'],
+    category: 'western_jp_kr',
     kcal: 198,
     p: 25.4,
     c: 0.8,
@@ -1412,7 +1403,7 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
     id: 'cn_unsweetened_soymilk',
     name: '无糖豆浆',
     aliases: ['纯豆浆', '现磨豆浆', '黑豆浆', 'wutangdoujiang', 'doujiang'],
-    category: 'meat',
+    category: 'breakfast',
     kcal: 31,
     p: 3.0,
     c: 1.2,
@@ -1427,7 +1418,7 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
     id: 'cn_lightly_sweet_soymilk',
     name: '微糖豆浆',
     aliases: ['甜豆浆', '永和豆浆', 'weitangdoujiang'],
-    category: 'meat',
+    category: 'breakfast',
     kcal: 46,
     p: 2.8,
     c: 5.4,
@@ -1672,17 +1663,17 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
   },
   {
     id: 'cn_coconut_latte',
-    name: '生椰拿铁（不另加糖）',
-    aliases: ['生椰拿铁', '瑞幸生椰', '椰云拿铁', 'shengyenatie'],
+    name: '瑞幸生椰拿铁（不另外加糖）',
+    aliases: ['生椰拿铁', '瑞幸生椰', '椰云拿铁', '生椰拿铁无糖', 'shengyenatie'],
     category: 'drink',
-    kcal: 64,
-    p: 1.0,
-    c: 7.6,
-    f: 3.2,
+    kcal: 38,
+    p: 0.9,
+    c: 4.8,
+    f: 1.7,
     fiber: 0.2,
     portions: [
-      { label: '1杯 (420ml)', grams: 420 },
-      { label: '半杯 (210ml)', grams: 210 },
+      { label: '大杯 (450ml)', grams: 450 },
+      { label: '半杯 (225ml)', grams: 225 },
     ],
   },
   {
@@ -1704,7 +1695,7 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
   {
     id: 'cn_bubble_tea_half',
     name: '珍珠奶茶（半糖/五分糖）',
-    aliases: ['半糖奶茶', '少糖奶茶', '霸王茶姬伯牙绝弦', 'bantangnaicha'],
+    aliases: ['半糖奶茶', '少糖奶茶', 'bantangnaicha'],
     category: 'drink',
     kcal: 68,
     p: 1.2,
@@ -1829,7 +1820,7 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
     id: 'cn_caesar_salad',
     name: '凯撒鸡肉沙拉',
     aliases: ['凯撒沙拉', 'kaisashala', 'caesar salad'],
-    category: 'fast_food',
+    category: 'western_jp_kr',
     kcal: 142,
     p: 9.6,
     c: 7.2,
@@ -1957,7 +1948,7 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
     id: 'cn_sushi_platter',
     name: '综合寿司拼盘',
     aliases: ['寿司', '三文鱼寿司', '手卷', 'shousi', 'sushi'],
-    category: 'fast_food',
+    category: 'western_jp_kr',
     kcal: 152,
     p: 6.4,
     c: 25.8,
@@ -1971,8 +1962,8 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
   {
     id: 'cn_hotpot_clear',
     name: '火锅（清汤涮牛肉蔬菜）',
-    aliases: ['潮汕牛肉火锅', '清汤火锅', '寿喜锅', 'qingtanghuoguo', 'huoguo'],
-    category: 'fast_food',
+    aliases: ['潮汕牛肉火锅', '清汤火锅', 'qingtanghuoguo', 'huoguo'],
+    category: 'hotpot_bbq',
     kcal: 104,
     p: 11.2,
     c: 4.5,
@@ -1988,7 +1979,7 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
     id: 'cn_hotpot_spicy',
     name: '火锅（牛油红锅配油碟）',
     aliases: ['川渝火锅', '重庆火锅', '海底捞牛油锅', 'niuyouhuoguo', 'hotpot'],
-    category: 'fast_food',
+    category: 'hotpot_bbq',
     kcal: 218,
     p: 10.8,
     c: 5.8,
@@ -2002,9 +1993,9 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
   },
   {
     id: 'cn_bolognese_pasta',
-    name: '意式肉酱面',
-    aliases: ['意大利面', '番茄肉酱意面', 'yidalimian', 'pasta'],
-    category: 'fast_food',
+    name: '意式番茄肉酱面',
+    aliases: ['意式肉酱面', '意大利面', '番茄肉酱意面', 'yidalimian', 'pasta'],
+    category: 'western_jp_kr',
     kcal: 146,
     p: 6.2,
     c: 20.5,
@@ -2018,9 +2009,9 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
   },
   {
     id: 'cn_teriyaki_chicken_bowl',
-    name: '照烧鸡排饭',
-    aliases: ['鸡排饭', '日式照烧鸡腿饭', '黄焖鸡米饭', 'zhaoshaojipaifan'],
-    category: 'fast_food',
+    name: '照烧鸡腿饭',
+    aliases: ['照烧鸡排饭', '鸡排饭', '日式照烧鸡腿饭', 'zhaoshaojipaifan', 'zhaoshaojituifan'],
+    category: 'western_jp_kr',
     kcal: 164,
     p: 9.2,
     c: 22.8,
@@ -2281,7 +2272,7 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
     id: 'cn_pork_floss_cake',
     name: '肉松小贝',
     aliases: ['鲍师傅肉松小贝', '海苔肉松小贝', '蛋糕小贝', 'rousongxiaobei'],
-    category: 'snack',
+    category: 'baking_dessert',
     kcal: 386,
     p: 10.8,
     c: 36.2,
@@ -2390,7 +2381,7 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
       'jinqiangyushala',
       'tuna salad',
     ],
-    category: 'fast_food',
+    category: 'western_jp_kr',
     kcal: 105,
     p: 7.8,
     c: 6.5,
@@ -2432,10 +2423,11 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
     id: 'cn_baked_bolognese_rice',
     name: '肉酱焗饭',
     aliases: [
+      '萨莉亚肉酱焗饭',
+      '萨莉亚米兰肉酱焗饭',
       '米兰肉酱焗饭',
       '芝士肉酱焗饭',
       '萨莉亚焗饭',
-      '萨莉亚肉酱焗饭',
       '番茄肉酱焗饭',
       '肉酱饭',
       '焗饭',
@@ -2443,7 +2435,7 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
       'jufan',
       'baked rice',
     ],
-    category: 'fast_food',
+    category: 'western_jp_kr',
     kcal: 172,
     p: 7.2,
     c: 21.5,
@@ -2451,9 +2443,9 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
     fiber: 0.9,
     oil: 'normal',
     portions: [
-      { label: '1份 (320g)', grams: 320 },
-      { label: '1小份 (220g)', grams: 220 },
-      { label: '1大份 (420g)', grams: 420 },
+      { label: '1份 (260g)', grams: 260 },
+      { label: '1大份 (340g)', grams: 340 },
+      { label: '半份 (130g)', grams: 130 },
     ],
   },
   {
@@ -2495,13 +2487,12 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
       'hefengzhi',
       'vinaigrette',
     ],
-    category: 'fast_food',
+    category: 'sauce_oil',
     kcal: 165,
     p: 0.6,
     c: 9.5,
     f: 14.0,
     fiber: 0.2,
-    oil: 'light',
     portions: [
       { label: '1勺 (15g)', grams: 15 },
       { label: '1小袋 (30g)', grams: 30 },
@@ -2516,19 +2507,17 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
       '沙拉酱',
       '千岛酱',
       '美乃滋',
-      '凯撒酱',
       'qiandaojiang',
       'danhuangjiang',
       'mayo',
       'mayonnaise',
     ],
-    category: 'fast_food',
+    category: 'sauce_oil',
     kcal: 380,
     p: 1.0,
     c: 14.0,
     f: 35.0,
     fiber: 0.3,
-    oil: 'heavy',
     portions: [
       { label: '1勺 (15g)', grams: 15 },
       { label: '1小袋 (30g)', grams: 30 },
@@ -2545,13 +2534,12 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
       'beijianzhimajiang',
       'sesame dressing',
     ],
-    category: 'fast_food',
+    category: 'sauce_oil',
     kcal: 362,
     p: 3.4,
     c: 12.5,
     f: 33.2,
     fiber: 0.6,
-    oil: 'heavy',
     portions: [
       { label: '1勺 (15g)', grams: 15 },
       { label: '1小袋 (30g)', grams: 30 },
@@ -2728,13 +2716,12 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
     id: 'cn_mozzarella_cheese',
     name: '马苏里拉芝士（焗烤）',
     aliases: ['芝士', '奶酪', '马苏里拉', '芝士碎', 'zhishi', 'nailao', 'cheese', 'mozzarella'],
-    category: 'meat',
+    category: 'sauce_oil',
     kcal: 300,
     p: 22.2,
     c: 2.2,
     f: 22.4,
     fiber: 0,
-    oil: 'normal',
     portions: [
       { label: '1份焗烤层 (30g)', grams: 30 },
       { label: '1片芝士 (20g)', grams: 20 },
@@ -2743,7 +2730,9 @@ const FOOD_SEEDS: CompactFoodSeed[] = [
   },
 ];
 
-export const CHINESE_FOODS: FoodDBItem[] = FOOD_SEEDS.map(buildFoodItem);
+export const CHINESE_FOODS: FoodDBItem[] = [...FOOD_SEEDS, ...EXTENDED_FOOD_SEEDS].map(
+  buildFoodItem
+);
 
 /**
  * Search food database with category / favorites filter and relevance ranking.

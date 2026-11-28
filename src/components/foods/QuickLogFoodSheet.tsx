@@ -5,6 +5,7 @@ import {
   calculateHealthScore,
   dishFromFoodDB,
   getLocalDateStr,
+  isOilAdjustableCategory,
   MEAL_TYPE_LABELS,
   recalculateDishItem,
   suggestMealTypeByTime,
@@ -17,7 +18,7 @@ interface QuickLogFoodSheetProps {
   onClose: () => void;
 }
 
-const MEAL_TYPES: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack'];
+const MEAL_TYPES: MealType[] = ['breakfast', 'lunch', 'dinner', 'snack', 'late_night'];
 
 const OIL_OPTIONS: Array<{ value: CookingOilLevel; label: string }> = [
   { value: 'light', label: '少油' },
@@ -239,7 +240,7 @@ const QuickLogFoodSheet: React.FC<QuickLogFoodSheetProps> = ({ food, onClose }) 
               记录到餐别（{isToday ? '今日' : selectedDate}）
             </span>
             <div
-              className="grid grid-cols-4 gap-1.5 p-1 rounded-2xl"
+              className="grid grid-cols-5 gap-1 p-1 rounded-2xl"
               style={{ backgroundColor: 'var(--surface-subtle)' }}
             >
               {MEAL_TYPES.map((mt) => {
@@ -252,7 +253,7 @@ const QuickLogFoodSheet: React.FC<QuickLogFoodSheetProps> = ({ food, onClose }) 
                       triggerHaptic(5);
                       setMealType(mt);
                     }}
-                    className="press-scale min-h-[38px] rounded-xl text-[13px] font-semibold transition-all"
+                    className="press-scale min-h-[38px] rounded-xl px-1 text-[12.5px] font-semibold whitespace-nowrap transition-all"
                     style={{
                       backgroundColor: active ? 'var(--surface)' : 'transparent',
                       color: active ? 'var(--text)' : 'var(--text-secondary)',
@@ -374,38 +375,47 @@ const QuickLogFoodSheet: React.FC<QuickLogFoodSheetProps> = ({ food, onClose }) 
             <span className="text-[12px] font-semibold text-[var(--text-secondary)]">
               中餐用油修正
             </span>
-            <div
-              className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl"
-              style={{ backgroundColor: 'var(--surface-subtle)' }}
-            >
-              {OIL_OPTIONS.map((opt) => {
-                const active = oilLevel === opt.value;
-                const color =
-                  opt.value === 'light'
-                    ? 'var(--emerald)'
-                    : opt.value === 'heavy'
-                      ? 'var(--carbs)'
-                      : 'var(--text)';
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic(5);
-                      setOilLevel(opt.value);
-                    }}
-                    className="press-scale min-h-[38px] rounded-xl text-[13px] font-semibold transition-all"
-                    style={{
-                      backgroundColor: active ? 'var(--surface)' : 'transparent',
-                      color: active ? color : 'var(--text-secondary)',
-                      boxShadow: active ? 'var(--shadow-card)' : 'none',
-                    }}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
+            {isOilAdjustableCategory(food.category) ? (
+              <div
+                className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl"
+                style={{ backgroundColor: 'var(--surface-subtle)' }}
+              >
+                {OIL_OPTIONS.map((opt) => {
+                  const active = oilLevel === opt.value;
+                  const color =
+                    opt.value === 'light'
+                      ? 'var(--emerald)'
+                      : opt.value === 'heavy'
+                        ? 'var(--carbs)'
+                        : 'var(--text)';
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic(5);
+                        setOilLevel(opt.value);
+                      }}
+                      className="press-scale min-h-[38px] rounded-xl text-[13px] font-semibold transition-all"
+                      style={{
+                        backgroundColor: active ? 'var(--surface)' : 'transparent',
+                        color: active ? color : 'var(--text-secondary)',
+                        boxShadow: active ? 'var(--shadow-card)' : 'none',
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div
+                className="rounded-2xl px-4 py-2.5 text-[12.5px] font-medium text-[var(--text-tertiary)]"
+                style={{ backgroundColor: 'var(--surface-subtle)' }}
+              >
+                本类无需调油
+              </div>
+            )}
           </div>
         </div>
 

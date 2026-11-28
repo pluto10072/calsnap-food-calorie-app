@@ -10,9 +10,9 @@
 *Snap-to-track AI calorie & macro tracker tailored for Chinese cuisine — zero subscriptions, local-first privacy, out-of-the-box AI vision.*
 
 <p>
-  <a href="https://github.com/pluto10072/calsnap-food-calorie-app/releases/tag/v1.3.0"><img src="https://img.shields.io/badge/Release-v1.3.0-10B981?style=flat-square" alt="Release v1.3.0" /></a>
-  <a href="https://github.com/pluto10072/calsnap-food-calorie-app/releases/download/v1.3.0/CalSnap-android.apk"><img src="https://img.shields.io/badge/Android-APK%20直装-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android APK" /></a>
-  <a href="https://github.com/pluto10072/calsnap-food-calorie-app/releases/download/v1.3.0/CalSnap-ios-unsigned.ipa"><img src="https://img.shields.io/badge/iOS-IPA%20侧载-18181B?style=flat-square&logo=apple&logoColor=white" alt="iOS IPA" /></a>
+  <a href="https://github.com/pluto10072/calsnap-food-calorie-app/releases/tag/v1.4.0"><img src="https://img.shields.io/badge/Release-v1.4.0-10B981?style=flat-square" alt="Release v1.4.0" /></a>
+  <a href="https://github.com/pluto10072/calsnap-food-calorie-app/releases/download/v1.4.0/CalSnap-android.apk"><img src="https://img.shields.io/badge/Android-APK%20直装-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android APK" /></a>
+  <a href="https://github.com/pluto10072/calsnap-food-calorie-app/releases/download/v1.4.0/CalSnap-ios-unsigned.ipa"><img src="https://img.shields.io/badge/iOS-IPA%20侧载-18181B?style=flat-square&logo=apple&logoColor=white" alt="iOS IPA" /></a>
   <img src="https://img.shields.io/badge/PWA-支持添加到主屏幕-5A0FC8?style=flat-square" alt="PWA" />
   <img src="https://img.shields.io/badge/定价-零订阅费%20Free-F59E0B?style=flat-square" alt="零订阅费" />
 </p>
@@ -25,10 +25,10 @@
 
 > **开箱即用**：官方预编译 Release 安装包已内置智谱视觉大模型服务，**下载安装后无需注册账号、无需填写 API Key**，打开即可直接拍照识别热量！
 
-| 平台 | 下载链接（v1.3.0） | 安装说明 |
+| 平台 | 下载链接（v1.4.0） | 安装说明 |
 | :--- | :--- | :--- |
-| **Android（安卓）** | **[下载 `CalSnap-android.apk`](https://github.com/pluto10072/calsnap-food-calorie-app/releases/download/v1.3.0/CalSnap-android.apk)** | 下载后直接点击安装（允许“安装未知来源应用”即可） |
-| **iOS（iPhone / iPad）** | **[下载 `CalSnap-ios-unsigned.ipa`](https://github.com/pluto10072/calsnap-food-calorie-app/releases/download/v1.3.0/CalSnap-ios-unsigned.ipa)** | 支持 **Sideloadly / AltStore / SideStore / 爱思助手** 免 $99 开发者费侧载安装，详见 [MOBILE_BUILD.md](./MOBILE_BUILD.md) |
+| **Android（安卓）** | **[下载 `CalSnap-android.apk`](https://github.com/pluto10072/calsnap-food-calorie-app/releases/download/v1.4.0/CalSnap-android.apk)** | 下载后直接点击安装（允许“安装未知来源应用”即可） |
+| **iOS（iPhone / iPad）** | **[下载 `CalSnap-ios-unsigned.ipa`](https://github.com/pluto10072/calsnap-food-calorie-app/releases/download/v1.4.0/CalSnap-ios-unsigned.ipa)** | 支持 **Sideloadly / AltStore / SideStore / 爱思助手** 免 $99 开发者费侧载安装，详见 [MOBILE_BUILD.md](./MOBILE_BUILD.md) |
 | **全部历史版本** | **[查看最新 Release](https://github.com/pluto10072/calsnap-food-calorie-app/releases/latest)** · **[GitHub Releases 总览](https://github.com/pluto10072/calsnap-food-calorie-app/releases)** | 查看所有版本更新包与校验信息 |
 
 ---
@@ -52,12 +52,12 @@
   </tr>
   <tr>
     <td align="center">
-      <img src="./docs/screenshots/04-foods.png" width="240" alt="144+ 中餐本地食库" /><br />
-      <sub><b>144+ 中餐本地食库</b></sub>
+      <img src="./docs/screenshots/04-foods.png" width="240" alt="320+ 权威本地食库与 15 大分类" /><br />
+      <sub><b>320+ 权威本地食库与 15 大分类</b></sub>
     </td>
     <td align="center">
-      <img src="./docs/screenshots/05-settings.png" width="240" alt="开箱即用 AI 与精简设置页" /><br />
-      <sub><b>开箱即用 AI 与精简设置页</b></sub>
+      <img src="./docs/screenshots/05-settings.png" width="240" alt="开箱即用 AI 与应用内更新" /><br />
+      <sub><b>开箱即用 AI 与应用内更新</b></sub>
     </td>
     <td align="center">
       <img src="./docs/screenshots/06-home-dark.png" width="240" alt="首页仪表盘（深色 OLED）" /><br />
@@ -70,11 +70,12 @@
 
 ## 核心特性
 
-- **开箱即用 · 三模型智能容灾拍照识图**：内置智谱免费视觉模型（`GLM-4.6V-Flash` → `GLM-4.1V-Thinking-Flash` → `GLM-4V-Flash` 高峰期自动容灾切换），国内直连稳定高速；拍一张中餐合照即可拆分为多道独立菜品并估算克重、热量、蛋白质、碳水、脂肪与膳食纤维。
-- **中餐特色「用油量」与份量微调**：每道菜支持一键切换 **少油清淡 / 正常家常 / 重油外卖** 并支持 `0.5x–2x` 份量倍率与克重精调，解决中餐隐形烹调油估算难题。
-- **AI 一句话修正（Fix Result）**：识别有偏差？直接说一句“米饭只吃了一半”或“去掉那碗汤，加一杯无糖美式”，AI 自动重新核算整餐营养。
-- **四种丝滑记餐方式**：拍照识图、相册选图、自然语言文字记餐（无网时也可通过本地词库解析）、内置 **144+ 常见中餐食库**秒搜收藏与自定义食物。
+- **开箱即用 · 三模型智能容灾 + 权威食库软校准识图**：内置智谱免费视觉模型（`GLM-4V-Flash` → `GLM-4.6V-Flash` → `GLM-4.1V-Thinking-Flash` 确定性解码与自动容灾切换），结合 320+ 权威食库软校准与 Atwater 宏量守恒校验，拍一张合照即可精准拆分多道独立菜品并估算克重与营养。
+- **分品类「用油量」与份量微调 + 逐菜换食材**：覆盖 **15 大食物分类（14 大内置 + 自定义）** 与 **5 大餐次（早餐/午餐/晚餐/加餐/夜宵）**，火锅烧烤/炒菜/汤面/西餐日韩按品类差异化核算烹调油（奶茶、水果、烘焙甜品、零食、酱料智能免调油）；每道菜支持一键 **「换食材」** 或按新名称重算热量与蛋白。
+- **AI 一句话修正（Fix Result）**：识别有偏差？直接说一句“米饭只吃了一半”或“把烤肉换成水浸金枪鱼泥”，AI 自动重新核算整餐营养。
+- **四种丝滑记餐方式**：拍照识图、相册选图、自然语言文字记餐（无网时也可通过本地词库解析）、内置 **320+ 权威本地食库**（含中式早餐、火锅烧烤、西餐日韩、连锁茶饮、烘焙甜品、酱料油脂等 14 大内置分类）秒搜收藏与自定义食物。
 - **趋势复盘与科学目标**：内置 Mifflin-St Jeor BMR/TDEE 计算器、7/30 天热量柱状图、三大营养素占比圆环、饮水快捷打卡与体重 BMI 曲线。
+- **应用内检查更新与 Android 一键直装**：内置 GitHub Releases 版本检测与更新提示，Android 端支持应用内带进度条直接下载并自动调起系统安装，数据完整保留。
 - **100% 本地优先隐私存储**：全部饮食、体重、饮水与缩略图均仅保存在设备本地 IndexedDB 中，支持一键 **JSON 完整备份/恢复** 与 **Excel 兼容 UTF-8 BOM CSV 导出**。
 - **全平台原生与 PWA 体验**：提供 Capacitor 8 原生 Android APK / iOS IPA 安装包，也支持网页版添加到主屏幕，浅色与深色 OLED 主题自适应。
 
@@ -92,7 +93,7 @@
   ```bash
   VITE_ZHIPU_API_KEY=你的智谱API_Key
   ```
-  > **安全提示**：切勿将个人 API Key 提交到公开 GitHub 仓库。即便暂不配置 Key，内置 **144+ 中餐食库**、**离线文字记餐**、饮水与体重记录仍可完整使用。
+  > **安全提示**：切勿将个人 API Key 提交到公开 GitHub 仓库。即便暂不配置 Key，内置 **320+ 权威本地食库**、**离线文字记餐**、饮水与体重记录仍可完整使用。
 
 ### 2. 本地运行与手机局域网预览
 环境要求：Node.js 18+

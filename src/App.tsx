@@ -16,6 +16,7 @@ import AnalyticsPage from './pages/AnalyticsPage';
 import FoodsPage from './pages/FoodsPage';
 import SettingsPage from './pages/SettingsPage';
 import CaptureSheet from './components/capture/CaptureSheet';
+import UpdateModal from './components/settings/UpdateModal';
 
 interface NavItemConfig {
   id: AppTab;
@@ -182,6 +183,7 @@ const AppShell: React.FC = () => {
           </main>
           <FloatingBottomNav />
           <CaptureSheet />
+          <UpdateModal />
         </>
       )}
     </div>

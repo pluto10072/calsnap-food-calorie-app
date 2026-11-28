@@ -42,12 +42,15 @@ git push -u origin main
 > git push origin v1.0.0
 > ```
 
-> **可选：生成正式签名的 Android Release APK**
-> 默认情况下云端会自动打包免密钥、可直接安装的 Debug 版 APK。如果你需要上架应用商店或正式签名版，可在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中添加以下 4 个 Secret，流水线会自动切换为签名 `assembleRelease`：
-> - `ANDROID_KEYSTORE_BASE64`（用 `base64 -i release.keystore | tr -d '\n'` 生成）
+> **可选：生成固定签名的 Android Release APK（支持无损覆盖升级与内置自更新）**
+> 默认情况下云端会自动打包免密钥、可直接安装的 Debug 版 APK。如果希望后续新版本可以直接覆盖升级（含应用内一键检查更新与静默下载安装，且保留本地饮食记录），可在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中添加以下 4 个 Secret，流水线会自动以 PKCS12 密钥库切换为正式签名 `assembleRelease`：
+> - `ANDROID_KEYSTORE_BASE64`（PKCS12 `.keystore` / `.p12` 文件用 `base64 -i release.keystore | tr -d '\n'` 生成）
 > - `ANDROID_KEYSTORE_PASSWORD`
 > - `ANDROID_KEY_ALIAS`
 > - `ANDROID_KEY_PASSWORD`
+
+> **内置应用内自动更新（Android 一键升级）**
+> 从 `v1.4.0` 起，App 已内置 GitHub Releases 自动更新检查（启动静默检测 + 「我的 → 应用更新」手动检测）。安卓端可直接**在应用内显示进度条下载新版 APK 并自动调起系统安装器**覆盖更新（无需手动跳转浏览器，所有本地饮食数据自动保留）；iOS 端受系统限制，点击更新按钮会跳转下载新版 `.ipa` 供 Sideloadly / AltStore 覆盖安装。
 
 ---
 

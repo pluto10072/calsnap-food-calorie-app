@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Loader2, X } from 'lucide-react';
 import { FOOD_CATEGORY_LABELS } from '../../data/chineseFoods';
 import { useApp } from '../../context/AppContext';
+import { isOilAdjustableCategory } from '../../services/nutritionCalc';
 import type { CookingOilLevel, FoodCategory, FoodDBItem } from '../../types';
 import { sanitizeNumericDraft } from '../common/NumericInput';
 
@@ -15,12 +16,17 @@ type InputBasis = 'per100g' | 'perServing';
 const CATEGORY_OPTIONS: FoodCategory[] = [
   'home_dish',
   'staple',
+  'breakfast',
   'noodle_soup',
+  'hotpot_bbq',
+  'western_jp_kr',
+  'fast_food',
   'meat',
   'vegetable',
   'drink',
-  'fast_food',
   'fruit',
+  'baking_dessert',
+  'sauce_oil',
   'snack',
   'custom',
 ];
@@ -139,7 +145,7 @@ const AddCustomFoodModal: React.FC<AddCustomFoodModalProps> = ({ isOpen, onClose
       fiberPer100g: normalizedPer100g.fiberPer100g,
       defaultPortion: portions[0],
       portions,
-      defaultOilLevel: oilLevel,
+      defaultOilLevel: isOilAdjustableCategory(category) ? oilLevel : 'normal',
       isCustom: true,
     };
 
@@ -232,7 +238,7 @@ const AddCustomFoodModal: React.FC<AddCustomFoodModalProps> = ({ isOpen, onClose
               <label className="block text-[12px] font-semibold text-[var(--text-secondary)]">
                 所属分类
               </label>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                 {CATEGORY_OPTIONS.map((cat) => {
                   const active = category === cat;
                   return (
@@ -243,7 +249,7 @@ const AddCustomFoodModal: React.FC<AddCustomFoodModalProps> = ({ isOpen, onClose
                         triggerHaptic(4);
                         setCategory(cat);
                       }}
-                      className="press-scale rounded-xl px-3 py-1.5 text-[12px] font-medium transition-colors"
+                      className="press-scale shrink-0 rounded-xl px-3 py-1.5 text-[12px] font-medium transition-colors"
                       style={{
                         backgroundColor: active ? 'var(--accent)' : 'var(--surface-subtle)',
                         color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
@@ -395,32 +401,41 @@ const AddCustomFoodModal: React.FC<AddCustomFoodModalProps> = ({ isOpen, onClose
               <label className="block text-[12px] font-semibold text-[var(--text-secondary)]">
                 默认用油程度
               </label>
-              <div
-                className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl"
-                style={{ backgroundColor: 'var(--surface-subtle)' }}
-              >
-                {OIL_OPTIONS.map((opt) => {
-                  const active = oilLevel === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => {
-                        triggerHaptic(4);
-                        setOilLevel(opt.value);
-                      }}
-                      className="press-scale min-h-[36px] rounded-xl text-[12.5px] font-semibold"
-                      style={{
-                        backgroundColor: active ? 'var(--surface)' : 'transparent',
-                        color: active ? 'var(--text)' : 'var(--text-secondary)',
-                        boxShadow: active ? 'var(--shadow-card)' : 'none',
-                      }}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
+              {isOilAdjustableCategory(category) ? (
+                <div
+                  className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl"
+                  style={{ backgroundColor: 'var(--surface-subtle)' }}
+                >
+                  {OIL_OPTIONS.map((opt) => {
+                    const active = oilLevel === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic(4);
+                          setOilLevel(opt.value);
+                        }}
+                        className="press-scale min-h-[36px] rounded-xl text-[12.5px] font-semibold"
+                        style={{
+                          backgroundColor: active ? 'var(--surface)' : 'transparent',
+                          color: active ? 'var(--text)' : 'var(--text-secondary)',
+                          boxShadow: active ? 'var(--shadow-card)' : 'none',
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div
+                  className="rounded-2xl px-4 py-2.5 text-[12.5px] font-medium text-[var(--text-tertiary)]"
+                  style={{ backgroundColor: 'var(--surface-subtle)' }}
+                >
+                  本类无需调油（直接按标准营养数据计算）
+                </div>
+              )}
             </div>
 
             {/* Normalized Preview Strip */}

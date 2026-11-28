@@ -4,12 +4,15 @@ import type {
   AIConfig,
   CookingOilLevel,
   DishItem,
+  FoodCategory,
   FoodDBItem,
 } from '../types';
 import {
+  backNormalizeBaseMacrosForOil,
   calculateHealthScore,
   dishFromFoodDB,
   getEffectiveApiKey,
+  isOilAdjustableCategory,
   OIL_LEVEL_LABELS,
   recalculateDishItem,
   recalculateMealTotals,
@@ -22,8 +25,11 @@ const MISSING_KEY_ERROR =
 
 const ZHIPU_ENDPOINT = `${ZHIPU_DEFAULT_BASE_URL.replace(/\/+$/, '')}/chat/completions`;
 
+const CATEGORY_ENUM_STR =
+  'staple | breakfast | home_dish | noodle_soup | hotpot_bbq | western_jp_kr | fast_food | meat | vegetable | drink | fruit | baking_dessert | sauce_oil | snack';
+
 const VISION_SYSTEM_PROMPT = `你是「食刻 CalSnap」的专业中餐与全球饮食视觉营养师。
-请仔细识别照片中的**所有独立菜品、主食、饮品和配菜**（尤其擅长中餐多人合菜、外卖盒饭、面粉汤锅、焗饭盖饭、轻食沙拉、奶茶咖啡），并估算用户眼前实际食用的分量与营养成分。
+请仔细识别照片中的**所有独立菜品、主食、饮品、蘸料和配菜**（精通中餐炒菜、中式早餐、面食汤粉、火锅烧烤、西餐日韩、轻食快餐、奶茶咖啡、烘焙甜品与酱料油脂），并估算用户眼前实际食用的分量与营养成分。
 
 你必须**仅输出一个合法的 JSON 对象**（不要输出 Markdown 代码块标记，不要附加任何解释性文字），严格遵循以下结构（尖括号内为字段说明，严禁输出尖括号或照抄占位符）：
 {
@@ -32,9 +38,9 @@ const VISION_SYSTEM_PROMPT = `你是「食刻 CalSnap」的专业中餐与全球
     {
       "name": "<中文标准菜名>",
       "englishName": "<English name (optional)>",
-      "category": "staple | home_dish | noodle_soup | meat | vegetable | drink | fruit | snack | fast_food",
+      "category": "${CATEGORY_ENUM_STR}",
       "portionGrams": <整数克重>,
-      "portionLabel": "<中式日常分量描述，如1小份/1碗/半盘/1勺/1个>",
+      "portionLabel": "<中式日常分量描述，如1小份/1碗/半盘/1勺/1个/1杯>",
       "oilLevel": "light | normal | heavy",
       "calories": <该份实际总千卡整数>,
       "protein": <该份实际蛋白质克数>,
@@ -51,15 +57,17 @@ const VISION_SYSTEM_PROMPT = `你是「食刻 CalSnap」的专业中餐与全球
 
 重要规则：
 1. **严格按图真实估算，严禁套用固定默认数字**：所有数值字段必须输出纯 JSON 数字（不带引号、不带单位），必须根据照片中容器大小、食材种类与实际堆叠体积独立计算，严禁随意编造相同或模板化的克重与热量。
-2. **复合餐食精细拆分**：
-   - 焗饭 / 盖浇饭 / 拌饭类（如肉酱焗饭加蛋）：将主菜（如肉酱焗饭，或米饭 + 肉酱/芝士）与盖在上面的**温泉蛋 / 溏心蛋 / 煎蛋**及独立配菜分别拆出，切勿漏掉顶部的鸡蛋或芝士肉酱。
-   - 轻食 / 沙拉类：务必拆分为「混合生菜/蔬菜基底」+「顶部蛋白质主料」+「配料（如甜玉米粒、圣女果等）」+「沙拉酱/油醋汁/千岛酱」。请特别仔细区分**金枪鱼泥/吞拿鱼碎**与烤肉/牛肉/肉泥：呈浅粉褐或米褐色、细腻松散碎肉状铺在生菜沙拉顶部的通常是金枪鱼泥，而非烤肉。
-   - 多菜合照（米饭 + 炒菜 + 汤/饮品）必须拆分为多个独立 item，不要合并成一项。
-3. **用油与能量守恒**：中餐炒菜、川湘菜、麻辣烫、焗饭请结合表面油光与酱汁合理评估 oilLevel（light=清蒸水煮少油, normal=常规家常炒菜/常规沙拉拌, heavy=重油红油外卖油炸/多蛋黄酱）。每道菜的 calories / protein / carbs / fat / fiber 均为该份 portionGrams 对应的**实际份量总值**（不是每百克值），且 calories 应与 蛋白质×4 + 碳水×4 + 脂肪×9 基本一致。
+2. **复合餐食与品类专项估算**：
+   - **火锅与烧烤 (hotpot_bbq)**：区分牛油麻辣红锅与清汤/番茄锅底，红锅涮菜与麻酱/香油油碟需计入明显油脂；烧烤肉串、烤五花、烤茄子/烤韭菜需计入刷油与烧烤酱。
+   - **中式早餐 (breakfast)**：区分油炸/煎烤（油条、生煎、手抓饼、鸡蛋灌饼）与蒸煮（肠粉、小笼包、豆浆、白粥）的脂肪差异。
+   - **西餐日韩 (western_jp_kr)**：焗饭/盖饭加蛋（如肉酱焗饭加温泉蛋）请拆出焗饭主菜与顶部温泉蛋/煎蛋；意面/披萨/焗饭计入芝士、奶油与肉酱油脂；日料注意豚骨拉面汤底油脂与寿司醋饭碳水。
+   - **轻食沙拉 (fast_food / vegetable)**：务必拆分为「混合生菜/蔬菜基底」+「顶部蛋白质主料（仔细区分**金枪鱼泥/吞拿鱼碎**、鸡胸肉、烤牛肉、蟹柳等；浅粉褐细腻碎肉铺于生菜顶部通常为金枪鱼泥而非烤肉）」+「配料（甜玉米粒、圣女果等）」+「酱汁（油醋汁/千岛酱/焙煎芝麻酱，归入 sauce_oil）」。
+   - **奶茶咖啡 (drink)**：结合杯型、甜度（不另外加糖/少糖/全糖）及小料（珍珠、芝士奶盖、厚椰乳）估算热量；非烹调类饮品、水果、烘焙甜品、零食、酱料的 oilLevel 统一填 normal。
+3. **用油与能量守恒**：每道菜的 calories / protein / carbs / fat / fiber 均为该份 portionGrams 对应的**实际份量总值**（不是每百克值），且 calories 应与 蛋白质×4 + 碳水×4 + 脂肪×9 基本一致。
 4. 如果照片中完全没有食物，items 返回空数组，并在 aiSummary 友好提示用户重新拍摄清晰的餐食照片。`;
 
 const TEXT_PARSE_SYSTEM_PROMPT = `你是「食刻 CalSnap」的中文自然语言饮食记录营养师。
-根据用户的中文餐食描述，拆分为每道独立食物，结合中式常见餐具分量（如常规一碗米饭、半份炒菜、单个鸡蛋、整杯饮品、一勺酱汁等）独立估算实际克重，并计算准确的热量与三大营养素。
+根据用户的中文餐食描述，拆分为每道独立食物，结合常见餐具分量（如常规一碗米饭、半份炒菜、单个鸡蛋、中杯/大杯饮品、一勺酱汁等）独立估算实际克重，并计算准确的热量与三大营养素。
 
 必须**仅输出合法 JSON**（不要输出 Markdown 代码块，不要附加多余文字；尖括号为占位说明，所有数值字段输出纯数字，严禁照抄占位符或编造固定默认值），格式如下：
 {
@@ -67,7 +75,7 @@ const TEXT_PARSE_SYSTEM_PROMPT = `你是「食刻 CalSnap」的中文自然语�
   "items": [
     {
       "name": "<中文标准菜名>",
-      "category": "staple | home_dish | noodle_soup | meat | vegetable | drink | fruit | snack | fast_food",
+      "category": "${CATEGORY_ENUM_STR}",
       "portionGrams": <整数克重>,
       "portionLabel": "<中式日常分量描述>",
       "oilLevel": "light | normal | heavy",
@@ -85,8 +93,9 @@ const TEXT_PARSE_SYSTEM_PROMPT = `你是「食刻 CalSnap」的中文自然语�
 }
 
 重要规则：
-1. calories / protein / carbs / fat / fiber 为该份 portionGrams 对应的实际总值，且 calories 与 蛋白质×4 + 碳水×4 + 脂肪×9 基本一致。
-2. 若描述中包含多种食物或配料（如焗饭加温泉蛋、沙拉加金枪鱼泥和油醋汁），请拆分为独立条目。`;
+1. 准确归类至最贴切的 category（火锅烧烤用 hotpot_bbq，早餐油条肠粉包子豆浆用 breakfast，西餐日韩用 western_jp_kr，面包蛋糕甜品用 baking_dessert，酱汁油碟用 sauce_oil，奶茶咖啡用 drink）。
+2. calories / protein / carbs / fat / fiber 为该份 portionGrams 对应的实际总值，且 calories 与 蛋白质×4 + 碳水×4 + 脂肪×9 基本一致。
+3. 火锅/烧烤注意锅底吸油、蘸料与刷油；奶茶注意品牌与甜度（无糖原叶鲜奶茶 vs 全糖波霸）；西餐注意芝士奶油；早餐区分油炸与蒸煮。`;
 
 const REFINE_SYSTEM_PROMPT = `你是「食刻 CalSnap」的营养修正助手。
 用户刚刚对已识别的餐食提出了文字修正意见（例如修改分量、增减菜品、将误识别的烤肉替换为金枪鱼泥、调整油量、修改做法或糖度）。
@@ -98,7 +107,7 @@ const REFINE_SYSTEM_PROMPT = `你是「食刻 CalSnap」的营养修正助手。
   "items": [
     {
       "name": "<中文标准菜名>",
-      "category": "staple | home_dish | noodle_soup | meat | vegetable | drink | fruit | snack | fast_food",
+      "category": "${CATEGORY_ENUM_STR}",
       "portionGrams": <整数克重>,
       "portionLabel": "<中式日常分量描述>",
       "oilLevel": "light | normal | heavy",
@@ -121,7 +130,7 @@ const SINGLE_DISH_SYSTEM_PROMPT = `你是「食刻 CalSnap」的精准食物营�
 必须**仅输出一个合法 JSON 对象**（不要输出 Markdown 代码块，不要附加解释文字；所有数值字段输出纯 JSON 数字，严禁输出占位符或编造固定默认数字）：
 {
   "name": "<规范中文菜品或食材名>",
-  "category": "staple | home_dish | noodle_soup | meat | vegetable | drink | fruit | snack | fast_food",
+  "category": "${CATEGORY_ENUM_STR}",
   "portionGrams": <等于用户指定的整数克重>,
   "portionLabel": "<分量描述>",
   "oilLevel": "light | normal | heavy",
@@ -137,6 +146,24 @@ const SINGLE_DISH_SYSTEM_PROMPT = `你是「食刻 CalSnap」的精准食物营�
 重要规则：
 1. calories / protein / carbs / fat / fiber 必须严格按用户指定的克重（不是每百克）和烹调用油程度计算。
 2. calories 必须与 蛋白质×4 + 碳水×4 + 脂肪×9 基本一致。`;
+
+const VALID_FOOD_CATEGORIES = new Set<FoodCategory>([
+  'staple',
+  'breakfast',
+  'home_dish',
+  'noodle_soup',
+  'hotpot_bbq',
+  'western_jp_kr',
+  'fast_food',
+  'meat',
+  'vegetable',
+  'drink',
+  'fruit',
+  'baking_dessert',
+  'sauce_oil',
+  'snack',
+  'custom',
+]);
 
 interface RawAIDish {
   name?: unknown;
@@ -258,6 +285,64 @@ function toSafeOilLevel(value: unknown): CookingOilLevel {
     if (lower.includes('heavy') || lower.includes('重') || lower.includes('多')) return 'heavy';
   }
   return 'normal';
+}
+
+/**
+ * Normalizes any raw English or Chinese category string returned by a VLM
+ * into one of the canonical `FoodCategory` IDs.
+ */
+function normalizeFoodCategory(rawCategory: unknown, dishName = ''): FoodCategory {
+  const raw = typeof rawCategory === 'string' ? rawCategory.trim().toLowerCase() : '';
+  if (raw && VALID_FOOD_CATEGORIES.has(raw as FoodCategory)) {
+    return raw as FoodCategory;
+  }
+
+  const probe = `${raw} ${dishName.toLowerCase()}`;
+
+  if (/火锅|烧烤|烤肉|撸串|涮|毛肚|肥牛|肥羊|羊肉串|牛肉串|烤茄子|烤生蚝|hotpot|bbq|grill/.test(probe)) {
+    return 'hotpot_bbq';
+  }
+  if (/酱料|油脂|油碟|蘸料|沙拉酱|油醋汁|千岛酱|蛋黄酱|芝麻酱|花生酱|橄榄油|黄油|老干妈|黑椒酱|芝士|奶酪|sauce|dressing|condiment|oil/.test(probe)) {
+    return 'sauce_oil';
+  }
+  if (/烘焙|甜品|甜点|蛋糕|面包|可颂|贝果|欧包|吐司|法棍|蛋挞|提拉米苏|泡芙|甜甜圈|冰淇淋|双皮奶|红豆沙|月饼|汤圆|华夫饼|baking|dessert|bakery|pastry|cake/.test(probe)) {
+    return 'baking_dessert';
+  }
+  if (/奶茶|咖啡|饮品|饮料|茶饮|美式|拿铁|乌龙茶|可乐|气泡水|果汁|椰子水|啤酒|红酒|伯牙绝弦|drink|beverage|coffee|tea|latte|juice/.test(probe)) {
+    return 'drink';
+  }
+  if (/水果|鲜果|苹果|香蕉|蓝莓|草莓|西瓜|牛油果|橙子|葡萄|芒果|猕猴桃|火龙果|车厘子|桃|梨|柚|哈密瓜|榴莲|荔枝|fruit/.test(probe)) {
+    return 'fruit';
+  }
+  if (/西餐|日料|日式|韩餐|韩式|泰餐|焗饭|意面|披萨|牛排|刺身|寿司|拉面|寿喜锅|波奇|拌饭|部队锅|冬阴功|western|japanese|korean|thai|italian|pasta|pizza|sushi|ramen/.test(probe)) {
+    return 'western_jp_kr';
+  }
+  if (/早餐|早点|小笼包|生煎|包子|油条|肠粉|豆腐脑|豆花|胡辣汤|灌饼|煎饼|手抓饼|葱油饼|粢饭团|烧麦|锅贴|锅盔|肉夹馍|豆浆|白粥|小米粥|breakfast/.test(probe)) {
+    return 'breakfast';
+  }
+  if (/面食|汤粉|拉面|拌面|热干面|米粉|刀削面|牛肉面|螺蛳粉|米线|馄饨|云吞|酸辣粉|麻辣烫|水饺|虾饺|排骨汤|牛肉羹|酸辣汤|罗宋汤|noodle|soup/.test(probe)) {
+    return 'noodle_soup';
+  }
+  if (/快餐|轻食|汉堡|鸡腿堡|麦乐鸡|薯条|鸡肉卷|三明治|沙拉|凉皮|烤冷面|饭团|关东煮|fast.?food|burger|sandwich|salad/.test(probe)) {
+    return 'fast_food';
+  }
+  if (/零食|坚果|薯片|饼干|蛋白棒|巧克力|魔芋爽|海苔|牛肉干|腰果|开心果|核桃|杏仁|巴旦木|爆米花|果干|snack|nut/.test(probe)) {
+    return 'snack';
+  }
+  if (/主食|谷薯|米饭|糙米|杂粮|藜麦|红薯|紫薯|玉米|馒头|花卷|南瓜|山药|芋头|土豆泥|荞麦面|staple|grain|rice/.test(probe)) {
+    return 'staple';
+  }
+  if (/蔬菜|菌菇|西兰花|黄瓜|生菜|番茄|西红柿|菠菜|菜心|海带|木耳|口蘑|金针菇|香菇|芦笋|秋葵|冬瓜|西葫芦|莲藕|空心菜|vegetable|veg/.test(probe)) {
+    return 'vegetable';
+  }
+  if (/肉|蛋|海鲜|鱼|虾|鸡胸|鸡腿|牛肉|猪肉|培根|火腿|蟹柳|肉松|牛奶|酸奶|蛋白粉|豆干|金枪鱼|三文鱼|meat|seafood|egg|dairy|protein/.test(probe)) {
+    return 'meat';
+  }
+  if (/家常|炒菜|中餐|川菜|湘菜|粤菜|菜|home.?dish|dish/.test(probe)) {
+    return 'home_dish';
+  }
+
+  return 'home_dish';
 }
 
 function ensureImageDataUrl(input: string): string {
@@ -393,7 +478,11 @@ function extractJsonObject(rawText: string): RawAIResponse {
   );
 }
 
-function normalizeRawDish(raw: RawAIDish): DishItem | null {
+interface NormalizeDishOptions {
+  skipDbAnchor?: boolean;
+}
+
+function normalizeRawDish(raw: RawAIDish, options: NormalizeDishOptions = {}): DishItem | null {
   const name = typeof raw.name === 'string' ? raw.name.trim() : '';
   if (!name) return null;
 
@@ -402,13 +491,66 @@ function normalizeRawDish(raw: RawAIDish): DishItem | null {
     typeof raw.portionLabel === 'string' && raw.portionLabel.trim()
       ? raw.portionLabel.trim()
       : `${portionGrams}g`;
-  const oilLevel = toSafeOilLevel(raw.oilLevel);
 
   const rawCal = Math.max(0, toSafeNumber(raw.calories, 0));
   const rawP = Math.max(0, toSafeNumber(raw.protein, 0));
   const rawC = Math.max(0, toSafeNumber(raw.carbs, 0));
   const rawF = Math.max(0, toSafeNumber(raw.fat, 0));
   const rawFiber = Math.max(0, toSafeNumber(raw.fiber, 0));
+
+  const confidenceRaw = toSafeNumber(raw.confidence, 0.86);
+  const confidence =
+    confidenceRaw > 1
+      ? Math.min(1, confidenceRaw / 100)
+      : Math.min(1, Math.max(0.1, confidenceRaw));
+
+  const rawNotes = typeof raw.notes === 'string' ? raw.notes.trim() : '';
+  const englishName = typeof raw.englishName === 'string' ? raw.englishName.trim() : undefined;
+
+  let category = normalizeFoodCategory(raw.category, name);
+  const rawOil = toSafeOilLevel(raw.oilLevel);
+
+  // Hybrid VLM + Authoritative Food DB Soft-Anchoring:
+  // When AI's dish name strongly matches our 320+ authoritative DB (score >= 88, with modifier guard)
+  // and AI's per-100g calories deviate >35% from DB (or AI returned 0 macros), anchor cleanly to DB.
+  if (!options.skipDbAnchor) {
+    const dbMatch = findBestFoodMatchWithScore(name, CHINESE_FOODS);
+    if (dbMatch && dbMatch.score >= 88) {
+      const dbFood = dbMatch.item;
+      const dbKcalPer100g = dbFood.caloriesPer100g;
+      const aiKcalPer100g = (rawCal / portionGrams) * 100;
+      const missingMacros = rawP === 0 && rawC === 0 && rawF === 0 && dbKcalPer100g > 10;
+      const kcalDeviation =
+        dbKcalPer100g > 0
+          ? Math.abs(aiKcalPer100g - dbKcalPer100g) / dbKcalPer100g
+          : aiKcalPer100g > 15
+            ? 1
+            : 0;
+
+      if (missingMacros || kcalDeviation > 0.35) {
+        category = dbFood.category;
+        const effectiveOil: CookingOilLevel = isOilAdjustableCategory(category) ? rawOil : 'normal';
+        const anchoredFromDb = dishFromFoodDB(dbFood, portionGrams, portionLabel);
+        const anchorNote = rawNotes
+          ? `${rawNotes}（权威食库校准）`
+          : `匹配「${dbFood.name}」（权威食库校准）`;
+
+        return recalculateDishItem({
+          ...anchoredFromDb,
+          id: createId('dish'),
+          name,
+          englishName,
+          category,
+          portionLabel,
+          oilLevel: effectiveOil,
+          confidence: Math.round(confidence * 100) / 100,
+          notes: anchorNote,
+        });
+      }
+    }
+  }
+
+  const oilLevel: CookingOilLevel = isOilAdjustableCategory(category) ? rawOil : 'normal';
 
   // Atwater consistency check: if reported calories diverge >30% from P*4 + C*4 + F*9
   // (when macro energy > 15 kcal), reconcile cleanly to Math.round(macroCal).
@@ -422,37 +564,20 @@ function normalizeRawDish(raw: RawAIDish): DishItem | null {
     effectiveCal = rawCal;
   }
 
-  // Back-normalize baseMacros against oilLevel so initial display equals AI's estimate
-  // while toggling oilLevel afterwards produces smooth deterministic deltas
-  const portionRatio = portionGrams / 150;
-  let baseCal = effectiveCal;
-  let baseFat = rawF;
-
-  if (oilLevel === 'heavy') {
-    const extraFat = 6 * portionRatio;
-    const extraCal = 54 * portionRatio;
-    if (rawF >= extraFat + 0.5 && effectiveCal >= extraCal + 10) {
-      baseFat = rawF - extraFat;
-      baseCal = effectiveCal - extraCal;
-    }
-  } else if (oilLevel === 'light' && rawF > 0) {
-    const maxCap = (35 / 9) * portionRatio;
-    const restoredFat = Math.min(rawF / 0.85 - rawF, maxCap);
-    baseFat = rawF + restoredFat;
-    baseCal = effectiveCal + restoredFat * 9;
-  }
-
-  const confidenceRaw = toSafeNumber(raw.confidence, 0.86);
-  const confidence =
-    confidenceRaw > 1
-      ? Math.min(1, confidenceRaw / 100)
-      : Math.min(1, Math.max(0.1, confidenceRaw));
+  // Category-aware oil back-normalization matching `nutritionCalc.ts`
+  const { baseCal, baseFat } = backNormalizeBaseMacrosForOil(
+    category,
+    oilLevel,
+    portionGrams,
+    effectiveCal,
+    rawF
+  );
 
   const dish: DishItem = {
     id: createId('dish'),
     name,
-    englishName: typeof raw.englishName === 'string' ? raw.englishName.trim() : undefined,
-    category: typeof raw.category === 'string' ? raw.category.trim() : undefined,
+    englishName,
+    category,
     portionGrams,
     baseGrams: portionGrams,
     portionLabel,
@@ -471,7 +596,7 @@ function normalizeRawDish(raw: RawAIDish): DishItem | null {
     fat: Math.round(rawF * 10) / 10,
     fiber: Math.round(rawFiber * 10) / 10,
     confidence: Math.round(confidence * 100) / 100,
-    notes: typeof raw.notes === 'string' ? raw.notes.trim() : undefined,
+    notes: rawNotes || undefined,
   };
 
   return recalculateDishItem(dish);
@@ -906,7 +1031,7 @@ function parseChineseSegmentQuantity(segment: string): ParsedQuantity {
 
   // Strip common filler verbs
   working = working.replace(
-    /^(?:今天|刚才|刚刚|早上|中午|晚上|早餐|午餐|晚餐|加餐|我)?(?:吃了|喝了|吃|喝|点了一份|点了|来一份|来个|配了|加了|还有|外加)+/g,
+    /^(?:今天|刚才|刚刚|早上|中午|晚上|早餐|午餐|晚餐|加餐|夜宵|我)?(?:吃了|喝了|吃|喝|点了一份|点了|来一份|来个|配了|加了|还有|外加)+/g,
     ''
   );
 
@@ -970,10 +1095,30 @@ function parseChineseSegmentQuantity(segment: string): ParsedQuantity {
 const MAJOR_DISH_MODIFIER_REGEX =
   /(盖饭|盖浇饭|炒饭|焗饭|拌面|汤面|拉面|汉堡|披萨|三明治|沙拉|卷饼|火锅|汤|粥)/;
 
-function hasDishModifierMismatch(query: string, candidateName: string): boolean {
+const COOKING_METHOD_CONFLICTS: Array<[RegExp, RegExp]> = [
+  [/油炸|酥炸|脆皮|炸(?!酱)/, /白切|白斩|清蒸|水煮|白灼|生|刺身|蒸/],
+  [/红烧|糖醋|干锅|麻辣|油浸|沙拉拌|蛋黄酱/, /白切|清蒸|水煮|水浸|低脂|无酱/],
+  [/全糖|标准糖|黑糖|奶盖|芝士/, /无糖|0糖|零糖|不另外加糖/],
+  [/无糖|0糖|零糖|不另外加糖/, /全糖|标准糖|含糖|黑糖/],
+  [/奶油|芝士|黄油|油炸/, /清蒸|白灼|水煮|无油/],
+];
+
+function hasDishModifierMismatch(query: string, candidateName: string, candidateBaseName: string): boolean {
   const qMatch = MAJOR_DISH_MODIFIER_REGEX.exec(query);
-  if (!qMatch) return false;
-  return !candidateName.includes(qMatch[1]);
+  if (qMatch && !candidateName.includes(qMatch[1])) {
+    return true;
+  }
+  const cMatch = MAJOR_DISH_MODIFIER_REGEX.exec(candidateBaseName);
+  if (cMatch && !query.includes(cMatch[1])) {
+    return true;
+  }
+
+  for (const [patternA, patternB] of COOKING_METHOD_CONFLICTS) {
+    if (patternA.test(query) && patternB.test(candidateName)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function findBestFoodMatchWithScore(
@@ -993,34 +1138,38 @@ function findBestFoodMatchWithScore(
       .split(/\s*\/\s*/)
       .map((part) => part.trim())
       .filter(Boolean);
+    const modifierMismatch = hasDishModifierMismatch(q, nameLower, baseName);
     let score = 0;
 
-    if (nameLower === q || baseName === q) {
+    if (nameLower === q || (baseName === q && !modifierMismatch)) {
       score = 120;
-    } else if (slashParts.some((part) => part === q)) {
+    } else if (!modifierMismatch && slashParts.some((part) => part === q)) {
       score = 115;
-    } else if (food.aliases.some((a) => a.toLowerCase() === q)) {
+    } else if (!modifierMismatch && food.aliases.some((a) => a.toLowerCase() === q)) {
       score = 110;
     } else if (nameLower.includes(q) && q.length >= 2) {
-      score = 88 - Math.abs(baseName.length - q.length) * 3;
+      if (modifierMismatch) {
+        score = Math.min(76, 70 - Math.abs(baseName.length - q.length) * 2);
+      } else {
+        score = 88 - Math.abs(baseName.length - q.length) * 3;
+      }
     } else if (q.includes(baseName) && baseName.length >= 2) {
-      if (hasDishModifierMismatch(q, nameLower)) {
-        score = Math.min(78, 68 + baseName.length * 2);
+      if (modifierMismatch) {
+        score = Math.min(76, 66 + baseName.length * 2);
       } else if (baseName.length / q.length >= 0.6) {
-        score = 82 + Math.min(12, baseName.length * 2);
+        score = 84 + Math.min(12, baseName.length * 2);
       } else {
         score = 76 + Math.min(8, baseName.length * 2);
       }
     } else {
-      const modifierMismatch = hasDishModifierMismatch(q, nameLower);
       for (const alias of food.aliases) {
         const al = alias.toLowerCase();
         if (al.length >= 2 && (q.includes(al) || al.includes(q))) {
           const ratio = Math.min(al.length, q.length) / Math.max(al.length, q.length);
           const aliasScore =
             !modifierMismatch && al.length >= 3 && ratio >= 0.72
-              ? 86
-              : Math.min(84, 72 + Math.min(al.length, q.length) * 2);
+              ? 88
+              : Math.min(82, 70 + Math.min(al.length, q.length) * 2);
           score = Math.max(score, aliasScore);
         }
       }
@@ -1082,12 +1231,15 @@ function parseMealLocallyFromText(text: string, foodDb: FoodDBItem[]): AIAnalysi
 
       let dish = dishFromFoodDB(matchedFood, baseGrams, label);
       const effectiveMultiplier = parsed.explicitGrams ? 1 : parsed.multiplier;
+      const effectiveOil = isOilAdjustableCategory(dish.category)
+        ? (parsed.oilOverride ?? dish.oilLevel)
+        : 'normal';
       dish = recalculateDishItem({
         ...dish,
         multiplier: effectiveMultiplier,
-        oilLevel: parsed.oilOverride ?? dish.oilLevel,
+        oilLevel: effectiveOil,
         confidence: 0.9,
-        notes: '内置中餐食库本地解析',
+        notes: '内置权威食库本地解析',
       });
       items.push(dish);
     } else if (searchKey.length >= 1) {
@@ -1100,7 +1252,7 @@ function parseMealLocallyFromText(text: string, foodDb: FoodDBItem[]): AIAnalysi
       const draft: DishItem = {
         id: createId('txt'),
         name: searchKey.slice(0, 18),
-        category: 'home_dish',
+        category: normalizeFoodCategory('', searchKey),
         portionGrams: estGrams,
         baseGrams: estGrams,
         portionLabel: parsed.explicitGrams ? `${estGrams}g` : `约 ${estGrams}g`,
@@ -1119,7 +1271,7 @@ function parseMealLocallyFromText(text: string, foodDb: FoodDBItem[]): AIAnalysi
         fat: estF,
         fiber: 1.5,
         confidence: 0.65,
-        notes: '未命中食库，按常规家常菜估算（可点分量微调）',
+        notes: '未命中食库，按常规菜品估算（可点分量或换食材微调）',
       };
       items.push(recalculateDishItem(draft));
     }
@@ -1150,7 +1302,7 @@ function parseMealLocallyFromText(text: string, foodDb: FoodDBItem[]): AIAnalysi
     healthScore,
     aiSummary:
       items.length > 0
-        ? `已通过内置中餐食库本地解析 ${items.length} 项食物，共约 ${totals.totalCalories} 千卡（蛋白质 ${totals.totalProtein}g）。您可以随时微调分量或用油量。`
+        ? `已通过内置权威食库本地解析 ${items.length} 项食物，共约 ${totals.totalCalories} 千卡（蛋白质 ${totals.totalProtein}g）。您可以随时微调分量或换食材。`
         : '未能从文字中提取到具体食物，请尝试输入如“一碗白米饭、半份番茄炒蛋、一杯冰美式”。',
     providerUsed: 'zhipu',
     isDemoResult: false,
@@ -1161,7 +1313,7 @@ function parseMealLocallyFromText(text: string, foodDb: FoodDBItem[]): AIAnalysi
 
 /**
  * Analyzes a meal photo using built-in Zhipu GLM-4V-Flash (with 3-model failover,
- * deterministic decoding, and session image-fingerprint caching).
+ * deterministic decoding, authoritative DB soft-anchoring, and session image-fingerprint caching).
  * Requires a valid Zhipu API key (never returns fake demo meals).
  */
 export async function analyzeMealPhoto(
@@ -1181,7 +1333,7 @@ export async function analyzeMealPhoto(
 
   const userPrompt = hint?.trim()
     ? `请识别这张餐食照片中的所有食物并估算热量和营养成分。用户补充说明：「${hint.trim()}」。仅输出 JSON。`
-    : '请识别这张餐食照片中的所有食物并估算热量和营养成分，按中餐常见餐具和分量判断克重与用油量。仅输出 JSON。';
+    : '请识别这张餐食照片中的所有食物并估算热量和营养成分，按常见餐具和分量判断克重、分类与用油量。仅输出 JSON。';
 
   const { parsed } = await callZhipuGLM(config, VISION_SYSTEM_PROMPT, userPrompt, imageDataUrl, {
     parseJson: true,
@@ -1247,7 +1399,7 @@ export async function refineMealAnalysis(
 /**
  * Parses a natural-language Chinese meal description into structured dishes.
  * Uses built-in Zhipu GLM-4V-Flash when an API key is configured, and gracefully
- * falls back to the local 160+ Chinese food parser offline when no key is set.
+ * falls back to the local 320+ Chinese food parser offline when no key is set.
  */
 export async function parseMealFromText(
   text: string,
@@ -1264,7 +1416,7 @@ export async function parseMealFromText(
     return parseMealLocallyFromText(trimmed, foodDb.length > 0 ? foodDb : CHINESE_FOODS);
   }
 
-  const userPrompt = `用户餐食描述：「${trimmed}」\n请拆分为各道菜品并估算分量、热量与宏量营养素。仅输出 JSON。`;
+  const userPrompt = `用户餐食描述：「${trimmed}」\n请拆分为各道菜品并估算分量、分类、热量与宏量营养素。仅输出 JSON。`;
 
   const { parsed } = await callZhipuGLM(config, TEXT_PARSE_SYSTEM_PROMPT, userPrompt, undefined, {
     parseJson: true,
@@ -1303,10 +1455,11 @@ export async function lookupSingleDishNutrition(
   const localMatch = findBestFoodMatchWithScore(trimmedName, CHINESE_FOODS);
   if (localMatch && localMatch.score >= 85) {
     const dbDish = dishFromFoodDB(localMatch.item, safeGrams, `${safeGrams}g`);
+    const effectiveOil = isOilAdjustableCategory(dbDish.category) ? safeOil : 'normal';
     return recalculateDishItem({
       ...dbDish,
       name: trimmedName,
-      oilLevel: safeOil,
+      oilLevel: effectiveOil,
       confidence: 0.95,
       notes: `食库「${localMatch.item.name}」按 ${safeGrams}g 精准重算`,
     });
@@ -1351,16 +1504,19 @@ export async function lookupSingleDishNutrition(
       ? (parsed.items[0] as RawAIDish)
       : (parsed as RawAIDish);
 
-  const normalized = normalizeRawDish({
-    ...rawCandidate,
-    name: trimmedName,
-    portionGrams: safeGrams,
-    portionLabel:
-      typeof rawCandidate.portionLabel === 'string' && rawCandidate.portionLabel.trim()
-        ? rawCandidate.portionLabel.trim()
-        : `${safeGrams}g`,
-    oilLevel: safeOil,
-  });
+  const normalized = normalizeRawDish(
+    {
+      ...rawCandidate,
+      name: trimmedName,
+      portionGrams: safeGrams,
+      portionLabel:
+        typeof rawCandidate.portionLabel === 'string' && rawCandidate.portionLabel.trim()
+          ? rawCandidate.portionLabel.trim()
+          : `${safeGrams}g`,
+      oilLevel: safeOil,
+    },
+    { skipDbAnchor: true }
+  );
 
   if (!normalized) {
     throw new Error('未能计算出该食物的有效营养数据，请尝试输入更具体的菜品名称');

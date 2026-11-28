@@ -17,13 +17,18 @@ const FILTER_CHIPS: Array<{ id: CategoryFilter; label: string }> = [
   { id: 'favorites', label: '常吃收藏' },
   { id: 'custom', label: '自定义' },
   { id: 'staple', label: FOOD_CATEGORY_LABELS.staple },
+  { id: 'breakfast', label: FOOD_CATEGORY_LABELS.breakfast },
   { id: 'home_dish', label: FOOD_CATEGORY_LABELS.home_dish },
   { id: 'noodle_soup', label: FOOD_CATEGORY_LABELS.noodle_soup },
+  { id: 'hotpot_bbq', label: FOOD_CATEGORY_LABELS.hotpot_bbq },
+  { id: 'western_jp_kr', label: FOOD_CATEGORY_LABELS.western_jp_kr },
+  { id: 'fast_food', label: FOOD_CATEGORY_LABELS.fast_food },
   { id: 'meat', label: FOOD_CATEGORY_LABELS.meat },
   { id: 'vegetable', label: FOOD_CATEGORY_LABELS.vegetable },
   { id: 'drink', label: FOOD_CATEGORY_LABELS.drink },
-  { id: 'fast_food', label: FOOD_CATEGORY_LABELS.fast_food },
   { id: 'fruit', label: FOOD_CATEGORY_LABELS.fruit },
+  { id: 'baking_dessert', label: FOOD_CATEGORY_LABELS.baking_dessert },
+  { id: 'sauce_oil', label: FOOD_CATEGORY_LABELS.sauce_oil },
   { id: 'snack', label: FOOD_CATEGORY_LABELS.snack },
 ];
 
@@ -67,8 +72,8 @@ const FoodsPage: React.FC = () => {
             中餐食库
           </h1>
           <p className="text-[12.5px] text-[var(--text-secondary)] mt-0.5 tabular-nums">
-            内置 {CHINESE_FOODS.length} 种中餐常见食物
-            {customFoods.length > 0 ? ` · ${customFoods.length} 项自建` : ''}
+            收录 {allFoods.length} 种常见食物
+            {customFoods.length > 0 ? `（含 ${customFoods.length} 项自建）` : ''}
           </p>
         </div>
 

@@ -1,5 +1,14 @@
 import React from 'react';
-import { Monitor, Moon, Sparkles, Sun, Vibrate } from 'lucide-react';
+import {
+  ArrowDownCircle,
+  Loader2,
+  Monitor,
+  Moon,
+  RefreshCw,
+  Sparkles,
+  Sun,
+  Vibrate,
+} from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { APP_VERSION } from '../services/nutritionCalc';
 import type { ThemeMode } from '../types';
@@ -47,7 +56,17 @@ const ToggleSwitch: React.FC<ToggleSwitchProps> = ({ checked, onChange, ariaLabe
 );
 
 const SettingsPage: React.FC = () => {
-  const { settings, updateSettings, triggerHaptic } = useApp();
+  const {
+    settings,
+    updateSettings,
+    triggerHaptic,
+    updateInfo,
+    isCheckingUpdate,
+    checkForUpdates,
+    openUpdateModal,
+  } = useApp();
+
+  const hasAvailableUpdate = Boolean(updateInfo?.hasUpdate);
 
   return (
     <div className="px-5 pt-5 pb-8 space-y-6">
@@ -186,6 +205,105 @@ const SettingsPage: React.FC = () => {
 
       {/* 5. Data Backup & Privacy */}
       <DataBackupSection />
+
+      {/* 6. App Update Card */}
+      <section className="space-y-2.5">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-[13px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+            应用更新
+          </h2>
+          {hasAvailableUpdate && updateInfo && (
+            <span
+              className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--emerald) 14%, transparent)',
+                color: 'var(--emerald)',
+              }}
+            >
+              <span
+                className="w-1.5 h-1.5 rounded-full"
+                style={{ backgroundColor: 'var(--emerald)' }}
+              />
+              <span>发现新版本 v{updateInfo.latestVersion}</span>
+            </span>
+          )}
+        </div>
+
+        <div className="card-surface rounded-[24px] p-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 relative"
+              style={{
+                backgroundColor: hasAvailableUpdate
+                  ? 'color-mix(in srgb, var(--emerald) 15%, transparent)'
+                  : 'var(--surface-subtle)',
+                color: hasAvailableUpdate ? 'var(--emerald)' : 'var(--text-secondary)',
+              }}
+            >
+              <ArrowDownCircle className="w-5 h-5" />
+              {hasAvailableUpdate && (
+                <span
+                  className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2"
+                  style={{
+                    backgroundColor: 'var(--danger)',
+                    boxShadow: '0 0 0 2px var(--surface)',
+                  }}
+                />
+              )}
+            </div>
+            <div className="min-w-0">
+              <p className="text-[14.5px] font-bold text-[var(--text)] leading-tight tabular-nums">
+                当前版本 v{APP_VERSION}
+              </p>
+              <p className="text-[12px] text-[var(--text-secondary)] mt-0.5 truncate tabular-nums">
+                {hasAvailableUpdate && updateInfo
+                  ? `最新版本 v${updateInfo.latestVersion} 可用`
+                  : '自动检查新版，保留本地数据升级'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={isCheckingUpdate}
+            onClick={() => {
+              triggerHaptic(8);
+              if (hasAvailableUpdate) {
+                openUpdateModal();
+              } else {
+                void checkForUpdates({ manual: true });
+              }
+            }}
+            className="press-scale shrink-0 min-h-[42px] px-4 rounded-2xl text-[13px] font-semibold flex items-center justify-center gap-1.5 disabled:opacity-55"
+            style={
+              hasAvailableUpdate
+                ? {
+                    backgroundColor: 'var(--accent)',
+                    color: 'var(--accent-fg)',
+                  }
+                : {
+                    backgroundColor: 'var(--surface-subtle)',
+                    color: 'var(--text)',
+                    border: '1px solid var(--border-strong)',
+                  }
+            }
+          >
+            {isCheckingUpdate ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>检查中</span>
+              </>
+            ) : hasAvailableUpdate ? (
+              <span>立即更新</span>
+            ) : (
+              <>
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>检查更新</span>
+              </>
+            )}
+          </button>
+        </div>
+      </section>
 
       {/* Minimalist Footer */}
       <footer className="text-center pt-1 pb-2 space-y-1">

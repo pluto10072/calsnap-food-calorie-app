@@ -59,7 +59,7 @@ const TextMealCapture: React.FC<TextMealCaptureProps> = ({ onParsed }) => {
         <span>
           {hasApiKey
             ? '使用 智谱 GLM-4.6V-Flash AI 智能拆分菜品与中式分量'
-            : '内置 144+ 中餐食库本地极速解析（免 Key 离线可用）'}
+            : `内置 ${CHINESE_FOODS.length}+ 食库本地极速解析（免 Key 离线可用）`}
         </span>
       </div>
 

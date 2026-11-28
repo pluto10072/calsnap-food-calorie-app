@@ -46,6 +46,14 @@ import {
   DEFAULT_SETTINGS,
   getLocalDateStr,
 } from '../services/nutritionCalc';
+import {
+  checkLatestRelease,
+  getDismissedUpdateVersion,
+  markUpdateCheckedNow,
+  setDismissedUpdateVersion,
+  shouldAutoCheckUpdate,
+  type ReleaseUpdateInfo,
+} from '../services/appUpdater';
 
 export interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
@@ -92,6 +100,15 @@ export interface AppContextValue {
   isNativeApp: boolean;
   isIOS: boolean;
   triggerInstallPrompt: () => Promise<boolean>;
+
+  // In-app updates
+  updateInfo: ReleaseUpdateInfo | null;
+  isCheckingUpdate: boolean;
+  isUpdateModalOpen: boolean;
+  openUpdateModal: () => void;
+  closeUpdateModal: () => void;
+  checkForUpdates: (options?: { manual?: boolean }) => Promise<ReleaseUpdateInfo | null>;
+  dismissUpdateVersion: (version: string) => void;
 
   // Mutations & helpers
   addMeal: (meal: MealRecord) => Promise<void>;
@@ -182,6 +199,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isStandalonePWA, setIsStandalonePWA] = useState<boolean>(() => detectStandalone());
   const isNativeApp = useMemo(() => Capacitor.isNativePlatform(), []);
   const isIOS = useMemo(() => detectIOS(), []);
+
+  const [updateInfo, setUpdateInfo] = useState<ReleaseUpdateInfo | null>(null);
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+  const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false);
+  const updateCheckInFlightRef = useRef(false);
+  const startupUpdateCheckedRef = useRef(false);
 
   const dismissToast = useCallback((id: string) => {
     const timer = toastTimersRef.current.get(id);
@@ -360,6 +383,73 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const closeCapture = useCallback(() => {
     setIsCaptureOpen(false);
   }, []);
+
+  const openUpdateModal = useCallback(() => {
+    setIsUpdateModalOpen(true);
+  }, []);
+
+  const closeUpdateModal = useCallback(() => {
+    setIsUpdateModalOpen(false);
+  }, []);
+
+  const dismissUpdateVersion = useCallback((version: string) => {
+    setDismissedUpdateVersion(version);
+    setIsUpdateModalOpen(false);
+  }, []);
+
+  const checkForUpdates = useCallback(
+    async (options?: { manual?: boolean }): Promise<ReleaseUpdateInfo | null> => {
+      const manual = Boolean(options?.manual);
+      if (updateCheckInFlightRef.current) {
+        return null;
+      }
+      updateCheckInFlightRef.current = true;
+      setIsCheckingUpdate(true);
+      try {
+        const info = await checkLatestRelease(manual);
+        setUpdateInfo(info);
+        markUpdateCheckedNow();
+
+        if (manual) {
+          if (info.hasUpdate) {
+            setIsUpdateModalOpen(true);
+          } else {
+            showToast('当前已是最新版本', 'success');
+          }
+        } else if (
+          info.hasUpdate &&
+          getDismissedUpdateVersion() !== info.latestVersion
+        ) {
+          setIsUpdateModalOpen(true);
+        }
+
+        return info;
+      } catch (err) {
+        if (manual) {
+          const message =
+            err instanceof Error && err.message
+              ? err.message
+              : '检查更新失败，请检查网络';
+          showToast(message, 'error');
+        }
+        return null;
+      } finally {
+        updateCheckInFlightRef.current = false;
+        setIsCheckingUpdate(false);
+      }
+    },
+    [showToast]
+  );
+
+  // Silent startup release check (2.5s after mount, throttled by shouldAutoCheckUpdate)
+  useEffect(() => {
+    if (startupUpdateCheckedRef.current || !shouldAutoCheckUpdate()) return;
+    const timer = window.setTimeout(() => {
+      startupUpdateCheckedRef.current = true;
+      void checkForUpdates({ manual: false });
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [checkForUpdates]);
 
   const addMeal = useCallback(
     async (meal: MealRecord) => {
@@ -560,6 +650,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isNativeApp,
       isIOS,
       triggerInstallPrompt,
+      updateInfo,
+      isCheckingUpdate,
+      isUpdateModalOpen,
+      openUpdateModal,
+      closeUpdateModal,
+      checkForUpdates,
+      dismissUpdateVersion,
       addMeal,
       updateMeal,
       deleteMeal,
@@ -607,6 +704,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isNativeApp,
       isIOS,
       triggerInstallPrompt,
+      updateInfo,
+      isCheckingUpdate,
+      isUpdateModalOpen,
+      openUpdateModal,
+      closeUpdateModal,
+      checkForUpdates,
+      dismissUpdateVersion,
       addMeal,
       updateMeal,
       deleteMeal,

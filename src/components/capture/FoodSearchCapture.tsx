@@ -18,6 +18,7 @@ import { useApp } from '../../context/AppContext';
 import {
   calculateHealthScore,
   dishFromFoodDB,
+  isOilAdjustableCategory,
   recalculateDishItem,
   recalculateMealTotals,
 } from '../../services/nutritionCalc';
@@ -48,13 +49,18 @@ const CATEGORY_TABS: Array<{ id: CategoryFilter; label: string }> = [
   { id: 'favorites', label: '常吃收藏' },
   { id: 'custom', label: '自定义' },
   { id: 'staple', label: FOOD_CATEGORY_LABELS.staple },
+  { id: 'breakfast', label: FOOD_CATEGORY_LABELS.breakfast },
   { id: 'home_dish', label: FOOD_CATEGORY_LABELS.home_dish },
   { id: 'noodle_soup', label: FOOD_CATEGORY_LABELS.noodle_soup },
+  { id: 'hotpot_bbq', label: FOOD_CATEGORY_LABELS.hotpot_bbq },
+  { id: 'western_jp_kr', label: FOOD_CATEGORY_LABELS.western_jp_kr },
+  { id: 'fast_food', label: FOOD_CATEGORY_LABELS.fast_food },
   { id: 'meat', label: FOOD_CATEGORY_LABELS.meat },
   { id: 'vegetable', label: FOOD_CATEGORY_LABELS.vegetable },
   { id: 'drink', label: FOOD_CATEGORY_LABELS.drink },
-  { id: 'fast_food', label: FOOD_CATEGORY_LABELS.fast_food },
   { id: 'fruit', label: FOOD_CATEGORY_LABELS.fruit },
+  { id: 'baking_dessert', label: FOOD_CATEGORY_LABELS.baking_dessert },
+  { id: 'sauce_oil', label: FOOD_CATEGORY_LABELS.sauce_oil },
   { id: 'snack', label: FOOD_CATEGORY_LABELS.snack },
 ];
 
@@ -289,32 +295,41 @@ const FoodSearchCapture: React.FC<FoodSearchCaptureProps> = ({
               </div>
             </div>
 
-            <div
-              className="rounded-xl p-1 flex items-center gap-1"
-              style={{ backgroundColor: 'var(--surface-subtle)' }}
-            >
-              {OIL_OPTIONS.map((opt) => {
-                const active = oilLevel === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic(4);
-                      setOilLevel(opt.value);
-                    }}
-                    className="flex-1 py-1.5 rounded-lg text-[11px] font-semibold transition-colors"
-                    style={{
-                      backgroundColor: active ? 'var(--surface)' : 'transparent',
-                      color: active ? 'var(--text)' : 'var(--text-secondary)',
-                      boxShadow: active ? 'var(--shadow-card)' : 'none',
-                    }}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
+            {isOilAdjustableCategory(selectedFood.category) ? (
+              <div
+                className="rounded-xl p-1 flex items-center gap-1"
+                style={{ backgroundColor: 'var(--surface-subtle)' }}
+              >
+                {OIL_OPTIONS.map((opt) => {
+                  const active = oilLevel === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic(4);
+                        setOilLevel(opt.value);
+                      }}
+                      className="flex-1 py-1.5 rounded-lg text-[11px] font-semibold transition-colors"
+                      style={{
+                        backgroundColor: active ? 'var(--surface)' : 'transparent',
+                        color: active ? 'var(--text)' : 'var(--text-secondary)',
+                        boxShadow: active ? 'var(--shadow-card)' : 'none',
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div
+                className="rounded-xl px-3 py-2 flex items-center justify-center text-[11.5px] font-medium text-[var(--text-tertiary)]"
+                style={{ backgroundColor: 'var(--surface-subtle)' }}
+              >
+                本类无需调油
+              </div>
+            )}
           </div>
 
           {/* Live macro preview + Add button */}

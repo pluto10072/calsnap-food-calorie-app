@@ -6,6 +6,7 @@ import {
   Clock,
   Coffee,
   MessageSquareText,
+  Moon,
   Search,
   Soup,
   Sparkles,
@@ -31,6 +32,7 @@ const FILTER_OPTIONS: Array<{ id: MealFilter; label: string }> = [
   { id: 'lunch', label: '午餐' },
   { id: 'dinner', label: '晚餐' },
   { id: 'snack', label: '加餐' },
+  { id: 'late_night', label: '夜宵' },
 ];
 
 function formatTime(timestamp: number): string {
@@ -60,6 +62,8 @@ function getMealTileStyle(mealType: MealType): {
       return { Icon: Soup, tint: 'var(--protein)' };
     case 'snack':
       return { Icon: Apple, tint: 'var(--fat)' };
+    case 'late_night':
+      return { Icon: Moon, tint: 'var(--water)' };
   }
 }
 
@@ -80,6 +84,7 @@ export const MealTimeline: React.FC<MealTimelineProps> = ({
       lunch: 0,
       dinner: 0,
       snack: 0,
+      late_night: 0,
     };
     for (const m of meals) {
       map[m.mealType] += 1;
