@@ -1,6 +1,9 @@
 <div align="center">
 
-# 食刻 · CalSnap
+<h1>
+  <img src="./docs/logo.svg" alt="食刻 CalSnap 图标" width="48" height="48" align="absmiddle" />
+  &nbsp;食刻 · CalSnap
+</h1>
 
 **拍照即识热量 · 专为中餐与国人饮食习惯打造的免费开源 AI 热量记录 App**
 
@@ -74,31 +77,6 @@
 - **趋势复盘与科学目标**：内置 Mifflin-St Jeor BMR/TDEE 计算器、7/30 天热量柱状图、三大营养素占比圆环、饮水快捷打卡与体重 BMI 曲线。
 - **100% 本地优先隐私存储**：全部饮食、体重、饮水与缩略图均仅保存在设备本地 IndexedDB 中，支持一键 **JSON 完整备份/恢复** 与 **Excel 兼容 UTF-8 BOM CSV 导出**。
 - **全平台原生与 PWA 体验**：提供 Capacitor 8 原生 Android APK / iOS IPA 安装包，也支持网页版添加到主屏幕，浅色与深色 OLED 主题自适应。
-
----
-
-## 版本更新记录（Changelog）
-
-### [`v1.2.0`](https://github.com/pluto10072/calsnap-food-calorie-app/releases/tag/v1.2.0)
-- 精简「数据备份与隐私」设置页（去除冗余说明小字，仅保留清爽单行标题与快捷操作）。
-- 开放公开 GitHub Release 直接下载 Android APK 与 iOS IPA 预编译安装包。
-- 全端版本号升级至 `1.2.0`（Android `versionCode 3` / iOS `build 3`）。
-
-### [`v1.1.0`](https://github.com/pluto10072/calsnap-food-calorie-app/releases/tag/v1.1.0)
-- 开箱即用升级：内置智谱识图服务，用户安装后无需注册或填写 API Key，打开即拍。
-- 设置页新增「已内置 · 开箱即用」状态卡片与一键「检测识图服务」，高级折叠项仍支持更换自定义 API Key。
-- 全端版本号升级至 `1.1.0`（Android `versionCode 2` / iOS `build 2`）。
-
-### [`v1.0.2`](https://github.com/pluto10072/calsnap-food-calorie-app/releases/tag/v1.0.2)
-- 默认视觉模型升级为智谱新一代免费模型 `GLM-4.6V-Flash`。
-- 新增饭点高峰期三模型自动容灾切换（`glm-4.6v-flash` → `glm-4.1v-thinking-flash` → `glm-4v-flash`）与 `<think>` / `<|begin_of_box|>` 推理标签自动清理。
-
-### [`v1.0.1`](https://github.com/pluto10072/calsnap-food-calorie-app/releases/tag/v1.0.1)
-- 移除繁琐的多模型厂商选择与离线演示模式，统一内置智谱免费视觉模型并优化多模态接口兼容。
-- 支持通过 `VITE_ZHIPU_API_KEY` 在构建期按需注入默认密钥。
-
-### [`v1.0.0`](https://github.com/pluto10072/calsnap-food-calorie-app/releases/tag/v1.0.0)
-- 首个正式版发布：Cal AI 极简风仪表盘、拍照多菜品拆解与中餐用油/份量微调、144+ 中餐食库、7/30 天饮食与体重趋势图表、本地 IndexedDB 与 JSON/CSV 备份，以及 Capacitor 8 Android APK / iOS IPA 原生打包支持。
 
 ---
 
