@@ -1,7 +1,7 @@
 {
   "name": "calsnap-shike",
   "private": true,
-  "version": "1.4.0",
+  "version": "1.4.1",
   "type": "module",
   "description": "食刻 CalSnap - 专为中餐优化的零订阅 AI 拍照热量记录 PWA",
   "scripts": {

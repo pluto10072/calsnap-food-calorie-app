@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArrowDownCircle,
   Loader2,
+  MessageSquarePlus,
   Monitor,
   Moon,
   RefreshCw,
@@ -14,6 +15,7 @@ import { APP_VERSION } from '../services/nutritionCalc';
 import type { ThemeMode } from '../types';
 import AIConfigSection from '../components/settings/AIConfigSection';
 import DataBackupSection from '../components/settings/DataBackupSection';
+import FeedbackModal from '../components/settings/FeedbackModal';
 import ProfileGoalSection from '../components/settings/ProfileGoalSection';
 import PWAInstallCard from '../components/settings/PWAInstallCard';
 
@@ -66,6 +68,7 @@ const SettingsPage: React.FC = () => {
     openUpdateModal,
   } = useApp();
 
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
   const hasAvailableUpdate = Boolean(updateInfo?.hasUpdate);
 
   return (
@@ -206,7 +209,57 @@ const SettingsPage: React.FC = () => {
       {/* 5. Data Backup & Privacy */}
       <DataBackupSection />
 
-      {/* 6. App Update Card */}
+      {/* 6. User Feedback Card */}
+      <section className="space-y-2.5">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-[13px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+            用户反馈
+          </h2>
+          <span className="text-[11px] font-medium text-[var(--text-tertiary)]">
+            公开透明 · 按版本归档
+          </span>
+        </div>
+
+        <div className="card-surface rounded-[24px] p-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--emerald) 14%, transparent)',
+                color: 'var(--emerald)',
+              }}
+            >
+              <MessageSquarePlus className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[14.5px] font-bold text-[var(--text)] leading-tight">
+                问题反馈与建议
+              </p>
+              <p className="text-[12px] text-[var(--text-secondary)] mt-0.5 truncate">
+                按版本同步至 GitHub 公开反馈文档
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(8);
+              setIsFeedbackOpen(true);
+            }}
+            className="press-scale shrink-0 min-h-[42px] px-4 rounded-2xl text-[13px] font-semibold flex items-center justify-center gap-1.5"
+            style={{
+              backgroundColor: 'var(--surface-subtle)',
+              color: 'var(--text)',
+              border: '1px solid var(--border-strong)',
+            }}
+          >
+            <span>去反馈</span>
+          </button>
+        </div>
+      </section>
+
+      {/* 7. App Update Card */}
       <section className="space-y-2.5">
         <div className="flex items-center justify-between px-1">
           <h2 className="text-[13px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
@@ -314,6 +367,8 @@ const SettingsPage: React.FC = () => {
           零会员费 · 隐私存本地 · 专为中餐打造
         </p>
       </footer>
+
+      <FeedbackModal isOpen={isFeedbackOpen} onClose={() => setIsFeedbackOpen(false)} />
     </div>
   );
 };

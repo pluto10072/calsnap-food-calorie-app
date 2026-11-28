@@ -1,0 +1,307 @@
+name: Sync User Feedback to Versioned Docs
+
+on:
+  issues:
+    types:
+      - opened
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: '可选：手动补录指定 Issue 编号（留空则仅刷新 docs/feedback/README.md 索引）'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: sync-feedback
+  cancel-in-progress: false
+
+jobs:
+  archive-feedback:
+    name: Archive Feedback to docs/feedback
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.issue.labels.*.name, 'user-feedback') ||
+      startsWith(github.event.issue.title, '[v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Archive issue & regenerate feedback index
+        id: sync
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_ISSUE_NUMBER: ${{ github.event.inputs.issue_number }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_AUTHOR: ${{ github.event.issue.user.login }}
+          ISSUE_URL: ${{ github.event.issue.html_url }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          from datetime import datetime, timedelta, timezone
+          from pathlib import Path
+
+          FEEDBACK_DIR = Path("docs/feedback")
+          FEEDBACK_DIR.mkdir(parents=True, exist_ok=True)
+
+          def default_app_version() -> str:
+              pkg = Path("package.json")
+              if pkg.exists():
+                  try:
+                      v = str(json.loads(pkg.read_text(encoding="utf-8")).get("version", "")).strip()
+                      if re.fullmatch(r"\d+\.\d+\.\d+", v):
+                          return v
+                  except Exception:
+                      pass
+              return "1.4.1"
+
+          def sanitize_inline(text: str, max_len: int = 120) -> str:
+              t = text.replace("\r", " ").replace("\n", " ").strip()
+              t = t.replace("```", "`\u200b`\u200b`")
+              t = t.replace("<", "&lt;").replace(">", "&gt;")
+              t = re.sub(r"\s+", " ", t)
+              return t[:max_len]
+
+          def sanitize_body(text: str, max_len: int = 2000) -> str:
+              t = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+              t = t.replace("```", "`\u200b`\u200b`")
+              t = t.replace("<", "&lt;").replace(">", "&gt;")
+              cleaned_lines = []
+              for line in t.split("\n"):
+                  stripped = line.lstrip()
+                  if re.match(r"^#{1,6}\s+", stripped):
+                      line = "**" + re.sub(r"^#{1,6}\s+", "", stripped).strip() + "**"
+                  cleaned_lines.append(line)
+              result = "\n".join(cleaned_lines).strip()
+              if len(result) > max_len:
+                  result = result[:max_len].rstrip() + "…"
+              return result
+
+          def extract_field(body: str, names: list[str]) -> str:
+              for name in names:
+                  m = re.search(
+                      rf"(?im)^\s*(?:[-*]\s*)?(?:\*\*)?{re.escape(name)}(?:\*\*)?\s*[:：]\s*(.+?)\s*$",
+                      body,
+                  )
+                  if m and m.group(1).strip():
+                      return m.group(1).strip()
+              return ""
+
+          def extract_feedback_content(title: str, body: str) -> str:
+              # Prefer explicit "反馈内容" section if present
+              m = re.search(
+                  r"(?is)(?:^|\n)\s*(?:#{1,6}\s*|\*\*)?反馈内容(?:\*\*)?\s*[:：]?\s*\n(.*?)(?=\n\s*(?:#{1,6}\s*|\*\*)?(?:联系/昵称|联系方式|昵称|设备|平台|附加信息)(?:\*\*)?\s*[:：]|\Z)",
+                  body,
+              )
+              if m and m.group(1).strip():
+                  return m.group(1).strip()
+
+              # Otherwise strip leading structured metadata lines
+              meta_pat = re.compile(
+                  r"(?i)^\s*(?:[-*]\s*)?(?:\*\*)?(?:版本|应用版本|分类|类别|反馈类型|平台|设备|运行平台|联系/昵称|联系方式|昵称|提交时间)(?:\*\*)?\s*[:：]"
+              )
+              kept = [ln for ln in body.replace("\r\n", "\n").split("\n") if not meta_pat.match(ln)]
+              stripped_body = "\n".join(kept).strip()
+              if stripped_body:
+                  return stripped_body
+
+              # Final fallback: cleaned title
+              cleaned_title = re.sub(r"^\s*(?:\[[^\]]+\]\s*)+", "", title).strip()
+              return cleaned_title or title.strip() or "（未填写详细描述）"
+
+          def resolve_issue_payload():
+              event_name = os.environ.get("EVENT_NAME", "")
+              if event_name == "workflow_dispatch":
+                  num = os.environ.get("INPUT_ISSUE_NUMBER", "").strip()
+                  if not num or not num.isdigit():
+                      return None
+                  repo = os.environ["GITHUB_REPOSITORY"]
+                  raw = subprocess.check_output(
+                      ["gh", "api", f"repos/{repo}/issues/{num}"],
+                      text=True,
+                  )
+                  data = json.loads(raw)
+                  return {
+                      "number": str(data["number"]),
+                      "title": str(data.get("title") or ""),
+                      "body": str(data.get("body") or ""),
+                      "author": str((data.get("user") or {}).get("login") or "anonymous"),
+                      "url": str(data.get("html_url") or ""),
+                  }
+              num = os.environ.get("ISSUE_NUMBER", "").strip()
+              if not num:
+                  return None
+              return {
+                  "number": num,
+                  "title": os.environ.get("ISSUE_TITLE", ""),
+                  "body": os.environ.get("ISSUE_BODY", ""),
+                  "author": os.environ.get("ISSUE_AUTHOR", "anonymous") or "anonymous",
+                  "url": os.environ.get("ISSUE_URL", ""),
+              }
+
+          def regenerate_index() -> None:
+              version_files = []
+              for p in FEEDBACK_DIR.glob("v*.md"):
+                  m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)\.md", p.name)
+                  if not m:
+                      continue
+                  ver_tuple = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+                  text = p.read_text(encoding="utf-8")
+                  count = len(re.findall(r"(?m)^###\s+", text))
+                  version_files.append((ver_tuple, f"v{m.group(1)}.{m.group(2)}.{m.group(3)}", p.name, count))
+
+              version_files.sort(key=lambda item: item[0], reverse=True)
+
+              lines = [
+                  "# 食刻 · CalSnap 用户反馈公开文档",
+                  "",
+                  "> 所有来自 App 内「我的 → 用户反馈」及 GitHub Issues（`user-feedback`）的反馈都会按版本号自动归档于此，公开透明追踪每一项识别偏差、食物补充与体验建议。",
+                  "",
+                  "## 版本反馈目录",
+                  "",
+                  "| 版本 | 反馈条数 | 公开文档 |",
+                  "| --- | ---: | --- |",
+              ]
+              if version_files:
+                  for _, ver_label, fname, count in version_files:
+                      lines.append(f"| `{ver_label}` | {count} | [{fname}](./{fname}) |")
+              else:
+                  lines.append("| — | 0 | 暂无记录 |")
+
+              lines.extend([
+                  "",
+                  "---",
+                  "",
+                  "- 提交新反馈：可在 App 内 **「我的 → 用户反馈」** 提交，或直接新建带有 `user-feedback` 标签的 GitHub Issue。",
+              ])
+              (FEEDBACK_DIR / "README.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+          issue = resolve_issue_payload()
+          version_tag = ""
+          issue_num = ""
+          appended = False
+
+          if issue is not None:
+              issue_num = issue["number"]
+              title = issue["title"]
+              body = issue["body"]
+              author = sanitize_inline(issue["author"], 60)
+              issue_url = issue["url"].strip()
+
+              # Extract semantic version from title first, then body, then package.json
+              ver_match = (
+                  re.search(r"\[\s*v?(\d+\.\d+\.\d+)\s*\]", title, re.IGNORECASE)
+                  or re.search(r"\bv(\d+\.\d+\.\d+)\b", title, re.IGNORECASE)
+                  or re.search(r"(?im)(?:版本|version)\s*[:：]\s*v?(\d+\.\d+\.\d+)", body)
+                  or re.search(r"\bv(\d+\.\d+\.\d+)\b", body, re.IGNORECASE)
+              )
+              semver = ver_match.group(1) if ver_match else default_app_version()
+              version_tag = f"v{semver}"
+
+              # Extract category from title second bracket or structured body
+              title_brackets = re.findall(r"\[([^\]]+)\]", title)
+              title_cat = ""
+              for b in title_brackets:
+                  if not re.fullmatch(r"v?\d+\.\d+\.\d+", b.strip(), re.IGNORECASE):
+                      title_cat = b.strip()
+                      break
+              category = sanitize_inline(
+                  extract_field(body, ["分类", "类别", "反馈类型"]) or title_cat or "用户反馈",
+                  40,
+              )
+              platform = sanitize_inline(extract_field(body, ["平台", "运行平台", "设备"]) or "未注明", 60)
+              contact = sanitize_inline(extract_field(body, ["联系/昵称", "联系方式", "昵称"]), 80)
+              content = sanitize_body(extract_feedback_content(title, body))
+
+              doc_path = FEEDBACK_DIR / f"{version_tag}.md"
+              marker = f"<!-- issue:#{issue_num} -->"
+              if doc_path.exists():
+                  existing = doc_path.read_text(encoding="utf-8")
+              else:
+                  existing = (
+                      f"# 食刻 CalSnap {version_tag} 用户反馈记录\n\n"
+                      f"> 本文件记录 `{version_tag}` 版本收到的公开用户反馈，由应用内反馈与 GitHub Issues 自动归档同步。\n"
+                  )
+
+              if marker not in existing:
+                  cst_now = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M UTC+8")
+                  meta_parts = [
+                      f"分类：`{category}`",
+                      f"平台：`{platform}`",
+                      f"提交者：`@{author}`",
+                  ]
+                  if contact and contact not in ("无", "未填写", "-"):
+                      meta_parts.append(f"联系/昵称：`{contact}`")
+                  if issue_url:
+                      meta_parts.append(f"来源：[Issue #{issue_num}]({issue_url})")
+
+                  entry = (
+                      f"\n{marker}\n"
+                      f"### #{issue_num} · [{category}] {cst_now}\n\n"
+                      f"- {' ｜ '.join(meta_parts)}\n\n"
+                      f"{content}\n\n"
+                      f"---\n"
+                  )
+                  doc_path.write_text(existing.rstrip() + "\n" + entry, encoding="utf-8")
+                  appended = True
+                  print(f"Archived issue #{issue_num} to {doc_path}")
+              else:
+                  print(f"Issue #{issue_num} already archived in {doc_path}, skipping duplicate.")
+
+          regenerate_index()
+          print("Regenerated docs/feedback/README.md")
+
+          github_output = os.environ.get("GITHUB_OUTPUT")
+          if github_output:
+              with open(github_output, "a", encoding="utf-8") as fh:
+                  fh.write(f"version={version_tag}\n")
+                  fh.write(f"issue_number={issue_num}\n")
+                  fh.write(f"appended={'true' if appended else 'false'}\n")
+          PY
+
+      - name: Commit & push updated feedback docs
+        env:
+          SYNC_VERSION: ${{ steps.sync.outputs.version }}
+          SYNC_ISSUE_NUMBER: ${{ steps.sync.outputs.issue_number }}
+        run: |
+          if [ -z "$(git status --porcelain docs/feedback/)" ]; then
+            echo "No feedback doc changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/feedback/
+          if [ -n "$SYNC_ISSUE_NUMBER" ] && [ -n "$SYNC_VERSION" ]; then
+            git commit -m "docs(feedback): archive issue #${SYNC_ISSUE_NUMBER} to ${SYNC_VERSION} [skip ci]"
+          else
+            git commit -m "docs(feedback): refresh versioned feedback index [skip ci]"
+          fi
+          git pull --rebase origin main
+          git push origin HEAD:main
+
+      - name: Comment archive confirmation on Issue
+        if: steps.sync.outputs.appended == 'true' && steps.sync.outputs.issue_number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SYNC_VERSION: ${{ steps.sync.outputs.version }}
+          SYNC_ISSUE_NUMBER: ${{ steps.sync.outputs.issue_number }}
+          REPO: ${{ github.repository }}
+        run: |
+          DOC_URL="https://github.com/${REPO}/blob/main/docs/feedback/${SYNC_VERSION}.md"
+          gh issue comment "$SYNC_ISSUE_NUMBER" --body "感谢你的反馈！这条建议已自动实时归档至公开版本反馈文档：
+
+          - **对应版本文档**：[${SYNC_VERSION}.md](${DOC_URL})
+          - **所有版本总览**：[docs/feedback/README.md](https://github.com/${REPO}/blob/main/docs/feedback/README.md)"

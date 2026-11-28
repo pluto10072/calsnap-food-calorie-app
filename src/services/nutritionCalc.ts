@@ -147,7 +147,7 @@ export const DEFAULT_PROFILE: UserProfile = {
   onboarded: false,
 };
 
-export const APP_VERSION = '1.4.0';
+export const APP_VERSION = '1.4.1';
 export const ZHIPU_DEFAULT_BASE_URL = 'https://open.bigmodel.cn/api/paas/v4';
 export const ZHIPU_DEFAULT_MODEL = 'glm-4v-flash';
 export const ZHIPU_FALLBACK_MODELS = [

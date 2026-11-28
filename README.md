@@ -10,9 +10,10 @@
 *Snap-to-track AI calorie & macro tracker tailored for Chinese cuisine — zero subscriptions, local-first privacy, out-of-the-box AI vision.*
 
 <p>
-  <a href="https://github.com/pluto10072/calsnap-food-calorie-app/releases/tag/v1.4.0"><img src="https://img.shields.io/badge/Release-v1.4.0-10B981?style=flat-square" alt="Release v1.4.0" /></a>
-  <a href="https://github.com/pluto10072/calsnap-food-calorie-app/releases/download/v1.4.0/CalSnap-android.apk"><img src="https://img.shields.io/badge/Android-APK%20直装-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android APK" /></a>
-  <a href="https://github.com/pluto10072/calsnap-food-calorie-app/releases/download/v1.4.0/CalSnap-ios-unsigned.ipa"><img src="https://img.shields.io/badge/iOS-IPA%20侧载-18181B?style=flat-square&logo=apple&logoColor=white" alt="iOS IPA" /></a>
+  <a href="https://github.com/pluto10072/calsnap-food-calorie-app/releases/tag/v1.4.1"><img src="https://img.shields.io/badge/Release-v1.4.1-10B981?style=flat-square" alt="Release v1.4.1" /></a>
+  <a href="https://github.com/pluto10072/calsnap-food-calorie-app/releases/download/v1.4.1/CalSnap-android.apk"><img src="https://img.shields.io/badge/Android-APK%20直装-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android APK" /></a>
+  <a href="https://github.com/pluto10072/calsnap-food-calorie-app/releases/download/v1.4.1/CalSnap-ios-unsigned.ipa"><img src="https://img.shields.io/badge/iOS-IPA%20侧载-18181B?style=flat-square&logo=apple&logoColor=white" alt="iOS IPA" /></a>
+  <a href="./docs/feedback/README.md"><img src="https://img.shields.io/badge/用户反馈-公开版本文档-3B82F6?style=flat-square" alt="公开用户反馈文档" /></a>
   <img src="https://img.shields.io/badge/PWA-支持添加到主屏幕-5A0FC8?style=flat-square" alt="PWA" />
   <img src="https://img.shields.io/badge/定价-零订阅费%20Free-F59E0B?style=flat-square" alt="零订阅费" />
 </p>
@@ -25,11 +26,11 @@
 
 > **开箱即用**：官方预编译 Release 安装包已内置智谱视觉大模型服务，**下载安装后无需注册账号、无需填写 API Key**，打开即可直接拍照识别热量！
 
-| 平台 | 下载链接（v1.4.0） | 安装说明 |
+| 平台 | 下载链接（v1.4.1） | 安装说明 |
 | :--- | :--- | :--- |
-| **Android（安卓）** | **[下载 `CalSnap-android.apk`](https://github.com/pluto10072/calsnap-food-calorie-app/releases/download/v1.4.0/CalSnap-android.apk)** | 下载后直接点击安装（允许“安装未知来源应用”即可） |
-| **iOS（iPhone / iPad）** | **[下载 `CalSnap-ios-unsigned.ipa`](https://github.com/pluto10072/calsnap-food-calorie-app/releases/download/v1.4.0/CalSnap-ios-unsigned.ipa)** | 支持 **Sideloadly / AltStore / SideStore / 爱思助手** 免 $99 开发者费侧载安装，详见 [MOBILE_BUILD.md](./MOBILE_BUILD.md) |
-| **全部历史版本** | **[查看最新 Release](https://github.com/pluto10072/calsnap-food-calorie-app/releases/latest)** · **[GitHub Releases 总览](https://github.com/pluto10072/calsnap-food-calorie-app/releases)** | 查看所有版本更新包与校验信息 |
+| **Android（安卓）** | **[下载 `CalSnap-android.apk`](https://github.com/pluto10072/calsnap-food-calorie-app/releases/download/v1.4.1/CalSnap-android.apk)** | 下载后直接点击安装（允许“安装未知来源应用”即可） |
+| **iOS（iPhone / iPad）** | **[下载 `CalSnap-ios-unsigned.ipa`](https://github.com/pluto10072/calsnap-food-calorie-app/releases/download/v1.4.1/CalSnap-ios-unsigned.ipa)** | 支持 **Sideloadly / AltStore / SideStore / 爱思助手** 免 $99 开发者费侧载安装，详见 [MOBILE_BUILD.md](./MOBILE_BUILD.md) |
+| **全部历史版本** | **[查看最新 Release](https://github.com/pluto10072/calsnap-food-calorie-app/releases/latest)** · **[GitHub Releases 总览](https://github.com/pluto10072/calsnap-food-calorie-app/releases)** · **[公开用户反馈文档](./docs/feedback/README.md)** | 查看版本更新包或按版本浏览公开用户反馈 |
 
 ---
 
