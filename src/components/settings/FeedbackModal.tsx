@@ -2,30 +2,29 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
+  Archive,
+  ArrowLeft,
+  Check,
+  Copy,
   ExternalLink,
   FileText,
   Loader2,
   MessageSquarePlus,
   RefreshCw,
-  Send,
+  Table2,
   X,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import {
-  FEEDBACK_CATEGORY_LABELS,
+  TENCENT_DOCS_FEEDBACK_FORM_URL,
+  TENCENT_DOCS_FEEDBACK_VIEW_URL,
   fetchPublicFeedbackDoc,
+  fetchPublicFeedbackVersions,
   getDetectedPlatformLabel,
   getFeedbackRepoDocsUrl,
-  getLocalFeedbackHistory,
   getVersionFeedbackDocUrl,
-  hasDirectFeedbackEndpoint,
-  submitUserFeedback,
-  type FeedbackCategory,
-  type FeedbackSubmitResult,
-  type LocalFeedbackRecord,
+  type FeedbackVersionSummary,
+  type PublicFeedbackDocResult,
 } from '../../services/feedback';
 import { APP_VERSION } from '../../services/nutritionCalc';
 
@@ -34,17 +33,8 @@ export interface FeedbackModalProps {
   onClose: () => void;
 }
 
-type ModalTab = 'submit' | 'public';
-
-const CATEGORY_ORDER: FeedbackCategory[] = [
-  'recognition',
-  'bug',
-  'feature',
-  'food_db',
-  'other',
-];
-
-const MAX_FEEDBACK_CHARS = 1500;
+type TencentTab = 'form' | 'view';
+type ActiveView = TencentTab | 'archive';
 
 interface ParsedFeedbackEntry {
   heading: string;
@@ -71,12 +61,10 @@ function parsePublicFeedbackMarkdown(markdown: string): ParsedFeedbackEntry[] {
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
     if (!trimmed || trimmed === '---') continue;
-    // Skip top-level H1 doc title and intro quote before first entry
     if (trimmed.startsWith('# ')) continue;
 
     if (/^#{2,3}\s+/.test(trimmed)) {
       const heading = cleanInlineMarkdown(trimmed.replace(/^#{2,3}\s+/, ''));
-      // Skip empty placeholder section titles if any
       if (heading && !/^反馈列表$|^说明$/.test(heading)) {
         current = { heading, lines: [] };
         entries.push(current);
@@ -93,45 +81,66 @@ function parsePublicFeedbackMarkdown(markdown: string): ParsedFeedbackEntry[] {
   return entries.filter((e) => e.heading || e.lines.length > 0);
 }
 
-function formatShortTime(iso: string): string {
-  const dt = new Date(iso);
-  if (Number.isNaN(dt.getTime())) return iso.slice(0, 16);
-  const m = String(dt.getMonth() + 1).padStart(2, '0');
-  const d = String(dt.getDate()).padStart(2, '0');
-  const hh = String(dt.getHours()).padStart(2, '0');
-  const mm = String(dt.getMinutes()).padStart(2, '0');
-  return `${m}-${d} ${hh}:${mm}`;
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall back to execCommand below
+  }
+
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
 }
 
 export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose }) => {
   const { showToast, triggerHaptic } = useApp();
 
-  const [activeTab, setActiveTab] = useState<ModalTab>('submit');
-  const [category, setCategory] = useState<FeedbackCategory>('recognition');
-  const [content, setContent] = useState('');
-  const [contact, setContact] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [lastResult, setLastResult] = useState<FeedbackSubmitResult | null>(null);
+  const [activeView, setActiveView] = useState<ActiveView>('form');
+  const [lastTencentTab, setLastTencentTab] = useState<TencentTab>('form');
+  const [copiedVersion, setCopiedVersion] = useState(false);
 
-  const [history, setHistory] = useState<LocalFeedbackRecord[]>([]);
-  const [showHistory, setShowHistory] = useState(false);
+  // Per-iframe reload keys, lazy mount flags & loading states
+  const [formReloadKey, setFormReloadKey] = useState(0);
+  const [viewReloadKey, setViewReloadKey] = useState(0);
+  const [hasMountedView, setHasMountedView] = useState(false);
+  const [formLoaded, setFormLoaded] = useState(false);
+  const [viewLoaded, setViewLoaded] = useState(false);
 
-  const [isLoadingPublic, setIsLoadingPublic] = useState(false);
-  const [publicError, setPublicError] = useState<string | null>(null);
-  const [publicDoc, setPublicDoc] = useState<{
-    exists: boolean;
-    markdown: string;
-    docUrl: string;
-  } | null>(null);
+  // GitHub China-mirror archive viewer state
+  const [versions, setVersions] = useState<FeedbackVersionSummary[]>([
+    { version: APP_VERSION, count: 0 },
+  ]);
+  const [selectedArchiveVersion, setSelectedArchiveVersion] = useState(APP_VERSION);
+  const [isLoadingArchive, setIsLoadingArchive] = useState(false);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
+  const [archiveDoc, setArchiveDoc] = useState<PublicFeedbackDocResult | null>(null);
 
   const platformLabel = useMemo(() => getDetectedPlatformLabel(), []);
-  const isDirectMode = useMemo(() => hasDirectFeedbackEndpoint(), []);
+  const versionTag = `v${APP_VERSION}`;
 
   useEffect(() => {
-    if (!isOpen) return;
-    setHistory(getLocalFeedbackHistory());
-    setSubmitError(null);
+    if (!isOpen) {
+      setFormLoaded(false);
+      setViewLoaded(false);
+      setHasMountedView(false);
+      return;
+    }
+    setCopiedVersion(false);
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
@@ -139,30 +148,36 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose })
     };
   }, [isOpen]);
 
-  const loadPublicDoc = useCallback(async () => {
-    setIsLoadingPublic(true);
-    setPublicError(null);
+  const loadArchiveDoc = useCallback(async (versionToLoad: string, refreshList = false) => {
+    setIsLoadingArchive(true);
+    setArchiveError(null);
     try {
-      const res = await fetchPublicFeedbackDoc(APP_VERSION);
-      setPublicDoc(res);
+      const [docResult, versionList] = await Promise.all([
+        fetchPublicFeedbackDoc(versionToLoad),
+        refreshList ? fetchPublicFeedbackVersions() : Promise.resolve(null),
+      ]);
+      setArchiveDoc(docResult);
+      if (versionList && versionList.length > 0) {
+        setVersions(versionList);
+      }
     } catch (err) {
-      setPublicError(
-        err instanceof Error ? err.message : '拉取公开反馈失败，请检查网络后重试'
+      setArchiveError(
+        err instanceof Error ? err.message : '拉取镜像存档失败，请检查网络后重试'
       );
     } finally {
-      setIsLoadingPublic(false);
+      setIsLoadingArchive(false);
     }
   }, []);
 
   useEffect(() => {
-    if (isOpen && activeTab === 'public') {
-      void loadPublicDoc();
+    if (isOpen && activeView === 'archive') {
+      void loadArchiveDoc(selectedArchiveVersion, true);
     }
-  }, [activeTab, isOpen, loadPublicDoc]);
+  }, [activeView, isOpen, loadArchiveDoc, selectedArchiveVersion]);
 
-  const parsedEntries = useMemo(
-    () => (publicDoc?.exists ? parsePublicFeedbackMarkdown(publicDoc.markdown) : []),
-    [publicDoc]
+  const parsedArchiveEntries = useMemo(
+    () => (archiveDoc?.exists ? parsePublicFeedbackMarkdown(archiveDoc.markdown) : []),
+    [archiveDoc]
   );
 
   if (!isOpen) return null;
@@ -171,59 +186,59 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose })
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = content.trim();
-    if (trimmed.length < 4) {
-      setSubmitError('请至少输入 4 个字的反馈内容，方便我们定位与改进');
-      return;
-    }
-    if (trimmed.length > MAX_FEEDBACK_CHARS) {
-      setSubmitError(`反馈内容请控制在 ${MAX_FEEDBACK_CHARS} 字以内`);
-      return;
-    }
-    if (isSubmitting) return;
-
-    setSubmitError(null);
-    setIsSubmitting(true);
-    triggerHaptic(10);
-
-    try {
-      const result = await submitUserFeedback({
-        category,
-        content: trimmed,
-        contact: contact.trim() || undefined,
-        version: APP_VERSION,
-        platform: platformLabel,
-      });
-
-      setLastResult(result);
-      setHistory(getLocalFeedbackHistory());
-
-      if (result.mode === 'direct') {
-        setContent('');
-        triggerHaptic([10, 25, 10]);
-        showToast(result.message || '反馈已实时同步到 GitHub 公开文档！', 'success');
-      } else {
-        setContent('');
-        if (result.issueUrl) {
-          openExternal(result.issueUrl);
-        }
-        showToast(
-          result.message || '已打开反馈提交页，确认提交后将自动归档至公开文档',
-          'info'
-        );
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : '提交失败，请稍后重试';
-      setSubmitError(msg);
-      showToast(msg, 'error');
-    } finally {
-      setIsSubmitting(false);
+  const handleCopyVersion = async () => {
+    triggerHaptic(6);
+    const ok = await copyTextToClipboard(versionTag);
+    if (ok) {
+      setCopiedVersion(true);
+      showToast(`已复制版本号 ${versionTag}，可直接粘贴到表单`, 'success');
+      window.setTimeout(() => setCopiedVersion(false), 1800);
+    } else {
+      showToast(`当前版本号：${versionTag}`, 'info');
     }
   };
 
-  const versionDocUrl = publicDoc?.docUrl || getVersionFeedbackDocUrl(APP_VERSION);
+  const handleSelectTencentTab = (tab: TencentTab) => {
+    triggerHaptic(5);
+    if (tab === 'view') {
+      setHasMountedView(true);
+    }
+    setLastTencentTab(tab);
+    setActiveView(tab);
+  };
+
+  const handleRefreshCurrent = () => {
+    triggerHaptic(6);
+    if (activeView === 'form') {
+      setFormLoaded(false);
+      setFormReloadKey((k) => k + 1);
+    } else if (activeView === 'view') {
+      setViewLoaded(false);
+      setViewReloadKey((k) => k + 1);
+    } else {
+      void loadArchiveDoc(selectedArchiveVersion, true);
+    }
+  };
+
+  const handleOpenExternalCurrent = () => {
+    triggerHaptic(6);
+    if (activeView === 'form') {
+      openExternal(TENCENT_DOCS_FEEDBACK_FORM_URL);
+    } else if (activeView === 'view') {
+      openExternal(TENCENT_DOCS_FEEDBACK_VIEW_URL);
+    } else {
+      openExternal(archiveDoc?.docUrl || getVersionFeedbackDocUrl(selectedArchiveVersion));
+    }
+  };
+
+  const handleToggleArchive = () => {
+    triggerHaptic(5);
+    if (activeView === 'archive') {
+      setActiveView(lastTencentTab);
+    } else {
+      setActiveView('archive');
+    }
+  };
 
   const modalContent = (
     <div
@@ -238,7 +253,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose })
       aria-label="用户反馈"
     >
       <div
-        className="w-full max-w-[420px] max-h-[88dvh] rounded-t-[30px] flex flex-col overflow-hidden animate-sheet-up"
+        className="w-full max-w-[430px] h-[90dvh] rounded-t-[30px] flex flex-col overflow-hidden animate-sheet-up"
         style={{
           backgroundColor: 'var(--surface)',
           boxShadow: 'var(--shadow-float)',
@@ -255,7 +270,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose })
         </div>
 
         {/* Header */}
-        <div className="px-5 pt-1 pb-2.5 flex items-center justify-between gap-2 shrink-0">
+        <div className="px-4 pt-0.5 pb-2 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div
               className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
@@ -270,8 +285,8 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose })
               <h3 className="text-[17px] font-bold text-[var(--text)] leading-tight truncate">
                 用户反馈
               </h3>
-              <p className="text-[11.5px] text-[var(--text-secondary)] truncate tabular-nums">
-                v{APP_VERSION} · 按版本归档公开文档
+              <p className="text-[11px] text-[var(--text-secondary)] truncate tabular-nums">
+                {versionTag} · 国内直连免梯子 · 实时同步
               </p>
             </div>
           </div>
@@ -287,474 +302,368 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({ isOpen, onClose })
           </button>
         </div>
 
-        {/* 2-Tab Pill Switcher */}
-        <div className="px-5 pb-3 shrink-0">
+        {/* Compact Version Copy Strip */}
+        <div className="px-4 pb-2.5 shrink-0">
           <div
-            className="grid grid-cols-2 gap-1 p-1 rounded-2xl"
+            className="rounded-2xl px-3 py-2 flex items-center justify-between gap-2"
             style={{
               backgroundColor: 'var(--surface-subtle)',
               border: '1px solid var(--border)',
             }}
           >
+            <span className="text-[12px] font-medium text-[var(--text-secondary)] truncate tabular-nums">
+              当前版本 <strong className="text-[var(--text)]">{versionTag}</strong> · {platformLabel}
+            </span>
+
             <button
               type="button"
-              onClick={() => {
-                triggerHaptic(5);
-                setActiveTab('submit');
-              }}
-              className="press-scale min-h-[40px] rounded-xl text-[13px] font-semibold transition-all"
+              onClick={() => void handleCopyVersion()}
+              className="press-scale shrink-0 inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-[11.5px] font-semibold transition-colors"
               style={{
-                backgroundColor: activeTab === 'submit' ? 'var(--surface)' : 'transparent',
-                color: activeTab === 'submit' ? 'var(--text)' : 'var(--text-secondary)',
-                boxShadow: activeTab === 'submit' ? 'var(--shadow-card)' : 'none',
+                backgroundColor: copiedVersion
+                  ? 'color-mix(in srgb, var(--emerald) 16%, var(--surface))'
+                  : 'var(--surface)',
+                color: copiedVersion ? 'var(--emerald)' : 'var(--text)',
+                border: '1px solid var(--border-strong)',
               }}
             >
-              提交反馈
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic(5);
-                setActiveTab('public');
-              }}
-              className="press-scale min-h-[40px] rounded-xl text-[13px] font-semibold transition-all tabular-nums"
-              style={{
-                backgroundColor: activeTab === 'public' ? 'var(--surface)' : 'transparent',
-                color: activeTab === 'public' ? 'var(--text)' : 'var(--text-secondary)',
-                boxShadow: activeTab === 'public' ? 'var(--shadow-card)' : 'none',
-              }}
-            >
-              v{APP_VERSION} 公开反馈
+              {copiedVersion ? (
+                <>
+                  <Check className="w-3 h-3" />
+                  <span>已复制</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3 h-3" />
+                  <span>复制版本号</span>
+                </>
+              )}
             </button>
           </div>
         </div>
 
-        {/* Body */}
-        {activeTab === 'submit' ? (
-          <form
-            onSubmit={(e) => void handleSubmit(e)}
-            className="flex-1 min-h-0 flex flex-col"
-          >
-            <div className="flex-1 overflow-y-auto no-scrollbar px-5 pb-4 space-y-4">
-              {/* Compact Version & Platform Info Bar */}
-              <div
-                className="rounded-2xl px-3.5 py-2.5 space-y-1"
-                style={{
-                  backgroundColor: 'var(--surface-subtle)',
-                  border: '1px solid var(--border)',
-                }}
-              >
-                <div className="flex items-center justify-between gap-2 text-[12px]">
-                  <span className="font-semibold text-[var(--text)] tabular-nums">
-                    当前版本 v{APP_VERSION} · {platformLabel}
-                  </span>
-                  <span
-                    className="shrink-0 text-[10.5px] font-semibold px-2 py-0.5 rounded-full"
-                    style={{
-                      backgroundColor: 'color-mix(in srgb, var(--emerald) 14%, transparent)',
-                      color: 'var(--emerald)',
-                    }}
-                  >
-                    {isDirectMode ? '实时直传' : '自动归档'}
-                  </span>
-                </div>
-                <p className="text-[11.5px] text-[var(--text-tertiary)]">
-                  反馈将按版本号归档至 GitHub 公开反馈文档
-                </p>
-              </div>
-
-              {/* 5 Category Pills */}
-              <div className="space-y-1.5">
-                <label className="block text-[12px] font-semibold text-[var(--text-secondary)]">
-                  反馈分类
-                </label>
-                <div className="flex flex-wrap gap-1.5">
-                  {CATEGORY_ORDER.map((cat) => {
-                    const active = category === cat;
-                    return (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic(4);
-                          setCategory(cat);
-                        }}
-                        className="press-scale min-h-[36px] rounded-xl px-3 text-[12.5px] font-semibold transition-colors"
-                        style={{
-                          backgroundColor: active ? 'var(--accent)' : 'var(--surface-subtle)',
-                          color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
-                        }}
-                      >
-                        {FEEDBACK_CATEGORY_LABELS[cat]}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Multi-line Feedback Textarea */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-[12px] font-semibold text-[var(--text-secondary)]">
-                    详细描述 *
-                  </label>
-                  <span
-                    className="text-[11px] tabular-nums"
-                    style={{
-                      color:
-                        content.length > MAX_FEEDBACK_CHARS
-                          ? 'var(--danger)'
-                          : 'var(--text-tertiary)',
-                    }}
-                  >
-                    {content.length} / {MAX_FEEDBACK_CHARS}
-                  </span>
-                </div>
-                <textarea
-                  rows={4}
-                  maxLength={MAX_FEEDBACK_CHARS}
-                  value={content}
-                  onChange={(e) => {
-                    setContent(e.target.value);
-                    if (submitError) setSubmitError(null);
-                  }}
-                  placeholder="例如：某道菜热量偏差、希望补充某食物、界面操作问题..."
-                  className="w-full rounded-2xl p-3.5 text-[14px] leading-relaxed outline-none resize-none"
-                  style={{
-                    backgroundColor: 'var(--surface-subtle)',
-                    color: 'var(--text)',
-                    border: '1px solid var(--border-strong)',
-                  }}
-                />
-              </div>
-
-              {/* Optional Contact / Nickname */}
-              <div className="space-y-1.5">
-                <label className="block text-[12px] font-semibold text-[var(--text-secondary)]">
-                  昵称或联系方式
-                </label>
-                <input
-                  type="text"
-                  maxLength={80}
-                  value={contact}
-                  onChange={(e) => setContact(e.target.value)}
-                  placeholder="昵称或联系方式（选填，将公开展示）"
-                  className="w-full min-h-[44px] rounded-2xl px-3.5 text-[13.5px] outline-none"
-                  style={{
-                    backgroundColor: 'var(--surface-subtle)',
-                    color: 'var(--text)',
-                    border: '1px solid var(--border)',
-                  }}
-                />
-              </div>
-
-              {/* Inline Error */}
-              {submitError && (
-                <div
-                  className="rounded-2xl px-3.5 py-2.5 flex items-start gap-2 text-[12.5px]"
-                  style={{
-                    backgroundColor: 'color-mix(in srgb, var(--danger) 12%, transparent)',
-                    color: 'var(--danger)',
-                  }}
-                >
-                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{submitError}</span>
-                </div>
-              )}
-
-              {/* Post-Submit Confirmation Card */}
-              {lastResult && (
-                <div
-                  className="rounded-2xl p-3.5 space-y-2.5 animate-fade-in"
-                  style={{
-                    backgroundColor: 'color-mix(in srgb, var(--emerald) 11%, var(--surface-subtle))',
-                    border: '1px solid color-mix(in srgb, var(--emerald) 28%, var(--border))',
-                  }}
-                >
-                  <div className="flex items-start gap-2 text-[12.5px] text-[var(--text)] leading-relaxed">
-                    <CheckCircle2 className="w-4 h-4 shrink-0 text-[var(--emerald)] mt-0.5" />
-                    <span>{lastResult.message}</span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    {lastResult.mode === 'github_issue' && lastResult.issueUrl && (
-                      <button
-                        type="button"
-                        onClick={() => openExternal(lastResult.issueUrl!)}
-                        className="press-scale inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-[12px] font-semibold"
-                        style={{
-                          backgroundColor: 'var(--accent)',
-                          color: 'var(--accent-fg)',
-                        }}
-                      >
-                        <span>重新打开提交页</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </button>
-                    )}
-
-                    <button
-                      type="button"
-                      onClick={() => openExternal(lastResult.docUrl)}
-                      className="press-scale inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-[12px] font-semibold tabular-nums"
-                      style={{
-                        backgroundColor: 'var(--surface)',
-                        color: 'var(--emerald)',
-                        border: '1px solid var(--border-strong)',
-                      }}
-                    >
-                      <span>查看 v{APP_VERSION} 公开文档</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Local Submitted History (Collapsible) */}
-              {history.length > 0 && (
-                <div
-                  className="rounded-2xl overflow-hidden"
-                  style={{
-                    backgroundColor: 'var(--surface-subtle)',
-                    border: '1px solid var(--border)',
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic(4);
-                      setShowHistory((v) => !v);
-                    }}
-                    className="w-full min-h-[42px] px-3.5 flex items-center justify-between text-[12.5px] font-semibold text-[var(--text-secondary)]"
-                  >
-                    <span className="tabular-nums">我提交过的反馈（{history.length}）</span>
-                    {showHistory ? (
-                      <ChevronUp className="w-4 h-4" />
-                    ) : (
-                      <ChevronDown className="w-4 h-4" />
-                    )}
-                  </button>
-
-                  {showHistory && (
-                    <div
-                      className="px-3.5 pb-3 pt-2 space-y-2"
-                      style={{ borderTop: '1px solid var(--border)' }}
-                    >
-                      {history.slice(0, 6).map((item) => (
-                        <div
-                          key={item.id}
-                          className="rounded-xl p-2.5 space-y-1 text-[12px]"
-                          style={{ backgroundColor: 'var(--surface)' }}
-                        >
-                          <div className="flex items-center justify-between gap-2 tabular-nums">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span
-                                className="px-1.5 py-0.5 rounded-md text-[10.5px] font-semibold shrink-0"
-                                style={{
-                                  backgroundColor: 'var(--surface-subtle)',
-                                  color: 'var(--text)',
-                                }}
-                              >
-                                v{item.version}
-                              </span>
-                              <span className="text-[11px] font-medium text-[var(--emerald)] truncate">
-                                {FEEDBACK_CATEGORY_LABELS[item.category]}
-                              </span>
-                            </div>
-                            <span className="text-[10.5px] text-[var(--text-tertiary)] shrink-0">
-                              {formatShortTime(item.createdAt)}
-                            </span>
-                          </div>
-                          <p className="text-[var(--text-secondary)] line-clamp-2 leading-snug">
-                            {item.content}
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => openExternal(item.docUrl)}
-                            className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--emerald)]"
-                          >
-                            <span>查看对应版本文档</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Sticky Submit CTA */}
-            <div
-              className="px-5 pt-3 pb-4 pb-safe shrink-0"
-              style={{ borderTop: '1px solid var(--border)' }}
-            >
+        {/* Main 2-Tab Switcher (or Archive Return Header) */}
+        <div className="px-4 pb-2.5 shrink-0">
+          {activeView === 'archive' ? (
+            <div className="flex items-center justify-between gap-2">
               <button
-                type="submit"
-                disabled={isSubmitting || content.trim().length < 4}
-                className="press-scale w-full min-h-[50px] rounded-2xl text-[15px] font-bold flex items-center justify-center gap-2 transition-opacity disabled:opacity-45"
+                type="button"
+                onClick={() => handleSelectTencentTab(lastTencentTab)}
+                className="press-scale inline-flex items-center gap-1.5 rounded-xl px-3 min-h-[38px] text-[12.5px] font-semibold"
                 style={{
                   backgroundColor: 'var(--accent)',
                   color: 'var(--accent-fg)',
                 }}
               >
-                {isSubmitting ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>提交中…</span>
-                  </>
-                ) : (
-                  <>
-                    <Send className="w-4 h-4" />
-                    <span>提交反馈</span>
-                  </>
-                )}
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>返回腾讯文档</span>
+              </button>
+              <span className="text-[12px] font-semibold text-[var(--text-secondary)] truncate">
+                GitHub 国内镜像存档
+              </span>
+            </div>
+          ) : (
+            <div
+              className="grid grid-cols-2 gap-1 p-1 rounded-2xl"
+              style={{
+                backgroundColor: 'var(--surface-subtle)',
+                border: '1px solid var(--border)',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => handleSelectTencentTab('form')}
+                className="press-scale min-h-[38px] rounded-xl flex items-center justify-center gap-1.5 text-[13px] font-semibold transition-all"
+                style={{
+                  backgroundColor: activeView === 'form' ? 'var(--surface)' : 'transparent',
+                  color: activeView === 'form' ? 'var(--text)' : 'var(--text-secondary)',
+                  boxShadow: activeView === 'form' ? 'var(--shadow-card)' : 'none',
+                }}
+              >
+                <MessageSquarePlus className="w-3.5 h-3.5" />
+                <span>提交反馈</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectTencentTab('view')}
+                className="press-scale min-h-[38px] rounded-xl flex items-center justify-center gap-1.5 text-[13px] font-semibold transition-all"
+                style={{
+                  backgroundColor: activeView === 'view' ? 'var(--surface)' : 'transparent',
+                  color: activeView === 'view' ? 'var(--text)' : 'var(--text-secondary)',
+                  boxShadow: activeView === 'view' ? 'var(--shadow-card)' : 'none',
+                }}
+              >
+                <Table2 className="w-3.5 h-3.5" />
+                <span>公开反馈</span>
               </button>
             </div>
-          </form>
-        ) : (
-          /* Tab 2: Public Version Feedback Doc Viewer */
-          <div className="flex-1 min-h-0 flex flex-col">
-            <div className="px-5 pb-2 flex items-center justify-between gap-2 shrink-0">
-              <span className="text-[12px] font-medium text-[var(--text-secondary)] tabular-nums">
-                docs/feedback/v{APP_VERSION}.md
-              </span>
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={isLoadingPublic}
-                  onClick={() => {
-                    triggerHaptic(5);
-                    void loadPublicDoc();
-                  }}
-                  aria-label="刷新公开反馈"
-                  className="press-scale w-8 h-8 rounded-xl flex items-center justify-center text-[var(--text-secondary)] disabled:opacity-45"
-                  style={{ backgroundColor: 'var(--surface-subtle)' }}
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingPublic ? 'animate-spin' : ''}`} />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => openExternal(versionDocUrl)}
-                  aria-label="在 GitHub 打开当前版本反馈文档"
-                  className="press-scale px-2.5 h-8 rounded-xl text-[11.5px] font-semibold inline-flex items-center gap-1 text-[var(--text-secondary)]"
-                  style={{ backgroundColor: 'var(--surface-subtle)' }}
-                >
-                  <span>原文</span>
-                  <ExternalLink className="w-3 h-3" />
-                </button>
-              </div>
-            </div>
+          )}
+        </div>
 
-            <div className="flex-1 overflow-y-auto no-scrollbar px-5 pb-4 space-y-2.5">
-              {isLoadingPublic ? (
-                <div className="py-12 flex flex-col items-center justify-center gap-2 text-[var(--text-secondary)]">
-                  <Loader2 className="w-5 h-5 animate-spin text-[var(--emerald)]" />
-                  <span className="text-[13px]">正在同步 GitHub 公开反馈…</span>
-                </div>
-              ) : publicError ? (
+        {/* Main Content Viewport */}
+        <div className="flex-1 min-h-0 relative overflow-hidden">
+          {/* Tab 1: Embedded Tencent Docs Collection Form (kept mounted to preserve draft) */}
+          <div
+            className={activeView === 'form' ? 'w-full h-full relative' : 'hidden'}
+            style={{ backgroundColor: 'var(--bg)' }}
+          >
+            {!formLoaded && (
+              <div
+                className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 px-6 text-center"
+                style={{ backgroundColor: 'var(--surface)' }}
+              >
+                <Loader2 className="w-6 h-6 animate-spin text-[var(--emerald)]" />
+                <p className="text-[13.5px] font-semibold text-[var(--text)]">
+                  正在加载腾讯文档收集表…
+                </p>
+                <p className="text-[11.5px] text-[var(--text-tertiary)]">
+                  国内直连免梯子，若长时间未显示可点底部「浏览器打开」
+                </p>
+              </div>
+            )}
+            <iframe
+              key={`tencent-form-${formReloadKey}`}
+              src={TENCENT_DOCS_FEEDBACK_FORM_URL}
+              title="食刻用户反馈收集表"
+              allow="clipboard-read; clipboard-write"
+              referrerPolicy="no-referrer-when-downgrade"
+              onLoad={() => setFormLoaded(true)}
+              className="w-full h-full border-0 block bg-white"
+            />
+          </div>
+
+          {/* Tab 2: Embedded Tencent Docs Public Grouped Smart Sheet (lazy mounted, kept alive) */}
+          {(hasMountedView || activeView === 'view') && (
+            <div
+              className={activeView === 'view' ? 'w-full h-full relative' : 'hidden'}
+              style={{ backgroundColor: 'var(--bg)' }}
+            >
+              {!viewLoaded && (
                 <div
-                  className="rounded-2xl p-4 space-y-2.5 text-center"
-                  style={{
-                    backgroundColor: 'var(--surface-subtle)',
-                    border: '1px solid var(--border)',
-                  }}
+                  className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2.5 px-6 text-center"
+                  style={{ backgroundColor: 'var(--surface)' }}
                 >
-                  <AlertCircle className="w-6 h-6 mx-auto text-[var(--danger)]" />
-                  <p className="text-[13px] text-[var(--text-secondary)]">{publicError}</p>
-                  <button
-                    type="button"
-                    onClick={() => void loadPublicDoc()}
-                    className="press-scale inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[12.5px] font-semibold"
-                    style={{
-                      backgroundColor: 'var(--accent)',
-                      color: 'var(--accent-fg)',
-                    }}
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>重试加载</span>
-                  </button>
+                  <Loader2 className="w-6 h-6 animate-spin text-[var(--emerald)]" />
+                  <p className="text-[13.5px] font-semibold text-[var(--text)]">
+                    正在加载公开反馈表格…
+                  </p>
+                  <p className="text-[11.5px] text-[var(--text-tertiary)]">
+                    按版本号分组实时展示，支持点底部「浏览器打开」全屏浏览
+                  </p>
                 </div>
-              ) : parsedEntries.length === 0 ? (
-                <div
-                  className="rounded-2xl p-7 text-center space-y-3"
-                  style={{
-                    backgroundColor: 'var(--surface-subtle)',
-                    border: '1px dashed var(--border-strong)',
-                  }}
-                >
-                  <div
-                    className="w-11 h-11 rounded-2xl mx-auto flex items-center justify-center"
-                    style={{ backgroundColor: 'var(--surface)' }}
-                  >
-                    <FileText className="w-5 h-5 text-[var(--text-tertiary)]" />
+              )}
+              <iframe
+                key={`tencent-view-${viewReloadKey}`}
+                src={TENCENT_DOCS_FEEDBACK_VIEW_URL}
+                title="食刻公开用户反馈表格"
+                allow="clipboard-read; clipboard-write"
+                referrerPolicy="no-referrer-when-downgrade"
+                onLoad={() => setViewLoaded(true)}
+                className="w-full h-full border-0 block bg-white"
+              />
+            </div>
+          )}
+
+          {/* View 3: GitHub China-Mirror Markdown Archive */}
+          {activeView === 'archive' && (
+            <div className="w-full h-full flex flex-col min-h-0">
+              {/* Version filter strip */}
+              <div className="px-4 pb-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+                {versions.map((item) => {
+                  const active = selectedArchiveVersion === item.version;
+                  return (
+                    <button
+                      key={item.version}
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic(4);
+                        setSelectedArchiveVersion(item.version);
+                      }}
+                      className="press-scale shrink-0 rounded-full px-3 py-1.5 text-[12px] font-semibold tabular-nums transition-colors"
+                      style={{
+                        backgroundColor: active ? 'var(--accent)' : 'var(--surface-subtle)',
+                        color: active ? 'var(--accent-fg)' : 'var(--text-secondary)',
+                      }}
+                    >
+                      v{item.version}
+                      {item.count > 0 ? ` (${item.count})` : ''}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Scrollable Archive Entries */}
+              <div className="flex-1 overflow-y-auto no-scrollbar px-4 pb-4 space-y-2.5">
+                {isLoadingArchive ? (
+                  <div className="py-14 flex flex-col items-center justify-center gap-2 text-[var(--text-secondary)]">
+                    <Loader2 className="w-5 h-5 animate-spin text-[var(--emerald)]" />
+                    <span className="text-[13px]">正在通过国内镜像读取存档…</span>
                   </div>
-                  <div>
-                    <p className="text-[14px] font-semibold text-[var(--text)] tabular-nums">
-                      v{APP_VERSION} 暂时还没有公开反馈
-                    </p>
-                    <p className="text-[12px] text-[var(--text-secondary)] mt-1">
-                      遇到识别偏差或想补充食物，欢迎提交第一条反馈！
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('submit')}
-                    className="press-scale inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-semibold"
-                    style={{
-                      backgroundColor: 'var(--accent)',
-                      color: 'var(--accent-fg)',
-                    }}
-                  >
-                    <MessageSquarePlus className="w-3.5 h-3.5" />
-                    <span>立即写一条反馈</span>
-                  </button>
-                </div>
-              ) : (
-                parsedEntries.map((entry, idx) => (
+                ) : archiveError ? (
                   <div
-                    key={`${entry.heading}-${idx}`}
-                    className="rounded-2xl p-3.5 space-y-1.5"
+                    className="rounded-2xl p-5 space-y-2.5 text-center"
                     style={{
                       backgroundColor: 'var(--surface-subtle)',
                       border: '1px solid var(--border)',
                     }}
                   >
-                    <p className="text-[13px] font-bold text-[var(--text)] leading-snug">
-                      {entry.heading}
-                    </p>
-                    <div className="space-y-1 text-[12.5px] leading-relaxed text-[var(--text-secondary)]">
-                      {entry.lines.map((line, lineIdx) => (
-                        <p key={lineIdx} className="break-words">
-                          {line}
-                        </p>
-                      ))}
-                    </div>
+                    <AlertCircle className="w-6 h-6 mx-auto text-[var(--danger)]" />
+                    <p className="text-[13px] text-[var(--text-secondary)]">{archiveError}</p>
+                    <button
+                      type="button"
+                      onClick={() => void loadArchiveDoc(selectedArchiveVersion, true)}
+                      className="press-scale inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[12.5px] font-semibold"
+                      style={{
+                        backgroundColor: 'var(--accent)',
+                        color: 'var(--accent-fg)',
+                      }}
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>重试读取</span>
+                    </button>
                   </div>
-                ))
-              )}
-            </div>
+                ) : parsedArchiveEntries.length === 0 ? (
+                  <div
+                    className="rounded-2xl p-7 text-center space-y-3"
+                    style={{
+                      backgroundColor: 'var(--surface-subtle)',
+                      border: '1px dashed var(--border-strong)',
+                    }}
+                  >
+                    <div
+                      className="w-11 h-11 rounded-2xl mx-auto flex items-center justify-center"
+                      style={{ backgroundColor: 'var(--surface)' }}
+                    >
+                      <FileText className="w-5 h-5 text-[var(--text-tertiary)]" />
+                    </div>
+                    <div>
+                      <p className="text-[14px] font-semibold text-[var(--text)] tabular-nums">
+                        v{selectedArchiveVersion} 暂无 GitHub 存档记录
+                      </p>
+                      <p className="text-[12px] text-[var(--text-secondary)] mt-1">
+                        最新实时反馈已统一收录在腾讯文档公开表格中
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectTencentTab('form')}
+                      className="press-scale inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-semibold"
+                      style={{
+                        backgroundColor: 'var(--accent)',
+                        color: 'var(--accent-fg)',
+                      }}
+                    >
+                      <MessageSquarePlus className="w-3.5 h-3.5" />
+                      <span>前往腾讯文档提交反馈</span>
+                    </button>
+                  </div>
+                ) : (
+                  parsedArchiveEntries.map((entry, idx) => (
+                    <div
+                      key={`${entry.heading}-${idx}`}
+                      className="rounded-2xl p-3.5 space-y-1.5"
+                      style={{
+                        backgroundColor: 'var(--surface-subtle)',
+                        border: '1px solid var(--border)',
+                      }}
+                    >
+                      <p className="text-[13px] font-bold text-[var(--text)] leading-snug">
+                        {entry.heading}
+                      </p>
+                      <div className="space-y-1 text-[12.5px] leading-relaxed text-[var(--text-secondary)]">
+                        {entry.lines.map((line, lineIdx) => (
+                          <p key={lineIdx} className="break-words">
+                            {line}
+                          </p>
+                        ))}
+                      </div>
+                    </div>
+                  ))
+                )}
 
-            {/* Bottom GitHub Repo Docs Link */}
-            <div
-              className="px-5 pt-3 pb-4 pb-safe shrink-0"
-              style={{ borderTop: '1px solid var(--border)' }}
-            >
-              <button
-                type="button"
-                onClick={() => openExternal(getFeedbackRepoDocsUrl())}
-                className="press-scale w-full min-h-[48px] rounded-2xl text-[13.5px] font-semibold flex items-center justify-center gap-1.5"
-                style={{
-                  backgroundColor: 'var(--surface-subtle)',
-                  color: 'var(--text)',
-                  border: '1px solid var(--border-strong)',
-                }}
-              >
-                <span>在 GitHub 查看所有版本公开反馈</span>
-                <ExternalLink className="w-4 h-4" />
-              </button>
+                <button
+                  type="button"
+                  onClick={() => openExternal(getFeedbackRepoDocsUrl())}
+                  className="press-scale w-full min-h-[42px] rounded-2xl text-[12.5px] font-semibold flex items-center justify-center gap-1.5 mt-2"
+                  style={{
+                    backgroundColor: 'var(--surface-subtle)',
+                    color: 'var(--text-secondary)',
+                    border: '1px solid var(--border)',
+                  }}
+                >
+                  <span>在 GitHub 查看所有版本存档目录</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
+          )}
+        </div>
+
+        {/* Bottom Compact Action Bar */}
+        <div
+          className="px-3.5 pt-2.5 pb-3 pb-safe shrink-0"
+          style={{
+            backgroundColor: 'var(--surface)',
+            borderTop: '1px solid var(--border)',
+          }}
+        >
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={handleRefreshCurrent}
+              className="press-scale min-h-[42px] rounded-xl px-2 text-[12px] font-semibold flex items-center justify-center gap-1"
+              style={{
+                backgroundColor: 'var(--surface-subtle)',
+                color: 'var(--text)',
+                border: '1px solid var(--border)',
+              }}
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  activeView === 'archive' && isLoadingArchive ? 'animate-spin' : ''
+                }`}
+              />
+              <span className="truncate">刷新</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleOpenExternalCurrent}
+              className="press-scale min-h-[42px] rounded-xl px-2 text-[12px] font-semibold flex items-center justify-center gap-1"
+              style={{
+                backgroundColor: 'var(--surface-subtle)',
+                color: 'var(--text)',
+                border: '1px solid var(--border)',
+              }}
+            >
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">浏览器打开</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleToggleArchive}
+              className="press-scale min-h-[42px] rounded-xl px-2 text-[12px] font-semibold flex items-center justify-center gap-1"
+              style={{
+                backgroundColor:
+                  activeView === 'archive'
+                    ? 'color-mix(in srgb, var(--emerald) 14%, var(--surface-subtle))'
+                    : 'var(--surface-subtle)',
+                color: activeView === 'archive' ? 'var(--emerald)' : 'var(--text-secondary)',
+                border: `1px solid ${
+                  activeView === 'archive'
+                    ? 'color-mix(in srgb, var(--emerald) 30%, var(--border))'
+                    : 'var(--border)'
+                }`,
+              }}
+            >
+              <Archive className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                {activeView === 'archive' ? '返回腾讯文档' : '历史存档'}
+              </span>
+            </button>
           </div>
-        )}
+        </div>
       </div>
     </div>
   );

@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core';
+import { getDirectFeedbackEndpoint } from './feedback';
 import { APP_VERSION } from './nutritionCalc';
 
 export interface ReleaseUpdateInfo {
@@ -55,12 +56,13 @@ const GITHUB_LATEST_RELEASE_URL =
   'https://api.github.com/repos/pluto10072/calsnap-food-calorie-app/releases/latest';
 const FALLBACK_RELEASES_HTML_URL =
   'https://github.com/pluto10072/calsnap-food-calorie-app/releases/latest';
+const CHINA_DOWNLOAD_PROXIES = ['https://gh-proxy.com/', 'https://ghfast.top/'];
 
 const LAST_CHECK_STORAGE_KEY = 'calsnap_last_update_check';
 const DISMISSED_VERSION_STORAGE_KEY = 'calsnap_dismissed_version';
 const AUTO_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6 hours
 const MEMORY_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
-const RELEASE_FETCH_TIMEOUT_MS = 12000;
+const RELEASE_FETCH_TIMEOUT_MS = 10000;
 
 const AppUpdater = registerPlugin<AppUpdaterPluginInterface>('AppUpdater');
 
@@ -96,7 +98,6 @@ export function compareSemver(a: string, b: string): number {
     if (pa.core[i] < pb.core[i]) return -1;
   }
 
-  // Stable release is newer than prerelease with the same core version
   if (!pa.prerelease && pb.prerelease) return 1;
   if (pa.prerelease && !pb.prerelease) return -1;
   if (pa.prerelease !== pb.prerelease) {
@@ -106,24 +107,18 @@ export function compareSemver(a: string, b: string): number {
   return 0;
 }
 
-/**
- * Fetches the latest published GitHub Release and compares it against `APP_VERSION`.
- * Reuses a 5-minute in-memory cache unless `force === true`.
- */
-export async function checkLatestRelease(force = false): Promise<ReleaseUpdateInfo> {
-  if (!force && cachedRelease && Date.now() - cachedRelease.fetchedAt < MEMORY_CACHE_TTL_MS) {
-    return { ...cachedRelease.info };
-  }
-
+async function fetchReleasePayloadFromUrl(
+  url: string,
+  headers: Record<string, string>
+): Promise<GitHubLatestReleasePayload> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), RELEASE_FETCH_TIMEOUT_MS);
 
   try {
-    const response = await fetch(GITHUB_LATEST_RELEASE_URL, {
+    const response = await fetch(url, {
       method: 'GET',
-      headers: {
-        Accept: 'application/vnd.github+json',
-      },
+      headers,
+      cache: 'no-store',
       signal: controller.signal,
     });
 
@@ -138,68 +133,111 @@ export async function checkLatestRelease(force = false): Promise<ReleaseUpdateIn
     }
 
     const payload = (await response.json()) as GitHubLatestReleasePayload;
-    const rawTag = typeof payload.tag_name === 'string' ? payload.tag_name : '';
-    const latestVersion = normalizeVersionTag(rawTag) || APP_VERSION;
-    const currentVersion = normalizeVersionTag(APP_VERSION);
-    const hasUpdate = compareSemver(latestVersion, currentVersion) > 0;
-
-    const assets = Array.isArray(payload.assets) ? payload.assets : [];
-    const apkAsset = assets.find(
-      (a) => typeof a?.name === 'string' && a.name.toLowerCase().endsWith('.apk')
-    );
-    const ipaAsset = assets.find(
-      (a) => typeof a?.name === 'string' && a.name.toLowerCase().endsWith('.ipa')
-    );
-
-    const info: ReleaseUpdateInfo = {
-      currentVersion,
-      latestVersion,
-      hasUpdate,
-      releaseTitle:
-        typeof payload.name === 'string' && payload.name.trim()
-          ? payload.name.trim()
-          : `v${latestVersion}`,
-      releaseNotes:
-        typeof payload.body === 'string' && payload.body.trim()
-          ? payload.body.trim()
-          : '优化体验与稳定性修复。',
-      publishedAt: typeof payload.published_at === 'string' ? payload.published_at : '',
-      htmlUrl:
-        typeof payload.html_url === 'string' && payload.html_url.trim()
-          ? payload.html_url.trim()
-          : FALLBACK_RELEASES_HTML_URL,
-      apkUrl:
-        typeof apkAsset?.browser_download_url === 'string' && apkAsset.browser_download_url.trim()
-          ? apkAsset.browser_download_url.trim()
-          : null,
-      apkSize: typeof apkAsset?.size === 'number' && Number.isFinite(apkAsset.size) ? apkAsset.size : 0,
-      ipaUrl:
-        typeof ipaAsset?.browser_download_url === 'string' && ipaAsset.browser_download_url.trim()
-          ? ipaAsset.browser_download_url.trim()
-          : null,
-      ipaSize: typeof ipaAsset?.size === 'number' && Number.isFinite(ipaAsset.size) ? ipaAsset.size : 0,
-    };
-
-    cachedRelease = { info, fetchedAt: Date.now() };
-    return { ...info };
-  } catch (err) {
-    if (err instanceof Error) {
-      if (err.name === 'AbortError') {
-        throw new Error('检查更新超时，请检查网络连接后重试');
-      }
-      if (
-        err.message.includes('Failed to fetch') ||
-        err.message.includes('NetworkError') ||
-        err.message.includes('Load failed')
-      ) {
-        throw new Error('无法连接更新服务器，请检查当前网络后重试');
-      }
-      throw err;
+    if (!payload || typeof payload.tag_name !== 'string') {
+      throw new Error('更新元数据格式异常');
     }
-    throw new Error('检查更新失败，请稍后重试');
+    return payload;
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Fetches the latest published Release (China-direct relay first if configured,
+ * with automatic fallback to official GitHub Releases API) and compares against `APP_VERSION`.
+ */
+export async function checkLatestRelease(force = false): Promise<ReleaseUpdateInfo> {
+  if (!force && cachedRelease && Date.now() - cachedRelease.fetchedAt < MEMORY_CACHE_TTL_MS) {
+    return { ...cachedRelease.info };
+  }
+
+  const relayEndpoint = getDirectFeedbackEndpoint();
+  const candidates: Array<{ url: string; headers: Record<string, string> }> = [];
+  if (relayEndpoint) {
+    const sep = relayEndpoint.includes('?') ? '&' : '?';
+    candidates.push({
+      url: `${relayEndpoint}${sep}action=latest-release`,
+      headers: {},
+    });
+  }
+  candidates.push({
+    url: GITHUB_LATEST_RELEASE_URL,
+    headers: { Accept: 'application/vnd.github+json' },
+  });
+
+  let payload: GitHubLatestReleasePayload | null = null;
+  let lastError: unknown = null;
+
+  for (const candidate of candidates) {
+    try {
+      payload = await fetchReleasePayloadFromUrl(candidate.url, candidate.headers);
+      break;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+
+  if (!payload) {
+    if (lastError instanceof Error) {
+      if (lastError.name === 'AbortError') {
+        throw new Error('检查更新超时，请检查网络连接后重试');
+      }
+      if (
+        lastError.message.includes('Failed to fetch') ||
+        lastError.message.includes('NetworkError') ||
+        lastError.message.includes('Load failed')
+      ) {
+        throw new Error('无法连接更新服务器，请检查当前网络后重试');
+      }
+      throw lastError;
+    }
+    throw new Error('检查更新失败，请稍后重试');
+  }
+
+  const rawTag = typeof payload.tag_name === 'string' ? payload.tag_name : '';
+  const latestVersion = normalizeVersionTag(rawTag) || APP_VERSION;
+  const currentVersion = normalizeVersionTag(APP_VERSION);
+  const hasUpdate = compareSemver(latestVersion, currentVersion) > 0;
+
+  const assets = Array.isArray(payload.assets) ? payload.assets : [];
+  const apkAsset = assets.find(
+    (a) => typeof a?.name === 'string' && a.name.toLowerCase().endsWith('.apk')
+  );
+  const ipaAsset = assets.find(
+    (a) => typeof a?.name === 'string' && a.name.toLowerCase().endsWith('.ipa')
+  );
+
+  const info: ReleaseUpdateInfo = {
+    currentVersion,
+    latestVersion,
+    hasUpdate,
+    releaseTitle:
+      typeof payload.name === 'string' && payload.name.trim()
+        ? payload.name.trim()
+        : `v${latestVersion}`,
+    releaseNotes:
+      typeof payload.body === 'string' && payload.body.trim()
+        ? payload.body.trim()
+        : '优化体验与稳定性修复。',
+    publishedAt: typeof payload.published_at === 'string' ? payload.published_at : '',
+    htmlUrl:
+      typeof payload.html_url === 'string' && payload.html_url.trim()
+        ? payload.html_url.trim()
+        : FALLBACK_RELEASES_HTML_URL,
+    apkUrl:
+      typeof apkAsset?.browser_download_url === 'string' && apkAsset.browser_download_url.trim()
+        ? apkAsset.browser_download_url.trim()
+        : null,
+    apkSize: typeof apkAsset?.size === 'number' && Number.isFinite(apkAsset.size) ? apkAsset.size : 0,
+    ipaUrl:
+      typeof ipaAsset?.browser_download_url === 'string' && ipaAsset.browser_download_url.trim()
+        ? ipaAsset.browser_download_url.trim()
+        : null,
+    ipaSize: typeof ipaAsset?.size === 'number' && Number.isFinite(ipaAsset.size) ? ipaAsset.size : 0,
+  };
+
+  cachedRelease = { info, fetchedAt: Date.now() };
+  return { ...info };
 }
 
 export function shouldAutoCheckUpdate(): boolean {
@@ -258,6 +296,21 @@ function isPluginUnavailableError(err: unknown): boolean {
   return /not implemented|UNIMPLEMENTED|plugin.*not.*available/i.test(err.message);
 }
 
+function isCancelledDownloadError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return /CANCELLED|已取消下载/i.test(err.message);
+}
+
+function buildApkDownloadCandidates(originalUrl: string): string[] {
+  const trimmed = originalUrl.trim();
+  if (!trimmed.startsWith('https://github.com/')) {
+    return [trimmed];
+  }
+  // Prefer verified China-accessible mirrors first (Android OS cryptographically verifies
+  // the APK release signature before allowing installation), then fall back to GitHub directly.
+  return [...CHINA_DOWNLOAD_PROXIES.map((prefix) => `${prefix}${trimmed}`), trimmed];
+}
+
 export async function startNativeApkUpdate(
   url: string,
   version: string,
@@ -279,26 +332,39 @@ export async function startNativeApkUpdate(
       });
     }
 
-    const result = await AppUpdater.downloadAndInstall({
-      url: url.trim(),
-      version: normalizeVersionTag(version) || 'latest',
-    });
+    const candidates = buildApkDownloadCandidates(url);
+    const safeVersion = normalizeVersionTag(version) || 'latest';
+    let lastErr: unknown = null;
 
-    if (
-      result &&
-      (result.status === 'installing' ||
-        result.status === 'permission_required' ||
-        result.status === 'fallback_browser')
-    ) {
-      return result;
+    for (const candidateUrl of candidates) {
+      try {
+        const result = await AppUpdater.downloadAndInstall({
+          url: candidateUrl,
+          version: safeVersion,
+        });
+
+        if (
+          result &&
+          (result.status === 'installing' ||
+            result.status === 'permission_required' ||
+            result.status === 'fallback_browser')
+        ) {
+          return result;
+        }
+
+        return { status: 'installing', filePath: result?.filePath };
+      } catch (err) {
+        if (isPluginUnavailableError(err)) {
+          return { status: 'fallback_browser' };
+        }
+        if (isCancelledDownloadError(err)) {
+          throw err;
+        }
+        lastErr = err;
+      }
     }
 
-    return { status: 'installing', filePath: result?.filePath };
-  } catch (err) {
-    if (isPluginUnavailableError(err)) {
-      return { status: 'fallback_browser' };
-    }
-    throw err;
+    throw lastErr instanceof Error ? lastErr : new Error('下载安装包失败，请检查网络后重试');
   } finally {
     if (listener) {
       try {

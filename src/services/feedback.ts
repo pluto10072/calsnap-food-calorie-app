@@ -35,26 +35,65 @@ export interface FeedbackSubmitResult {
   mode: 'direct' | 'github_issue';
   docUrl: string;
   issueUrl?: string;
+  markdown?: string;
   message: string;
 }
 
+export type FeedbackDocSource = 'relay' | 'mirror' | 'github';
+
+export interface PublicFeedbackDocResult {
+  exists: boolean;
+  markdown: string;
+  docUrl: string;
+  source: FeedbackDocSource;
+}
+
+export interface FeedbackVersionSummary {
+  version: string;
+  count: number;
+}
+
 const GITHUB_REPO = 'pluto10072/calsnap-food-calorie-app';
+
+export const TENCENT_DOCS_FEEDBACK_FORM_URL =
+  'https://docs.qq.com/smartsheet/form/ZosNFBVwakEE%2Ft00i2h%2FvKkfv6';
+export const TENCENT_DOCS_FEEDBACK_VIEW_URL =
+  'https://docs.qq.com/smartsheet/DWm9zTkZCVndha0VF';
+
 const FEEDBACK_HISTORY_STORAGE_KEY = 'calsnap_feedback_history';
+const LAST_SUBMIT_AT_KEY = 'calsnap_feedback_last_submit_at';
 const MAX_LOCAL_HISTORY = 20;
-const DIRECT_SUBMIT_TIMEOUT_MS = 15000;
-const PUBLIC_DOC_FETCH_TIMEOUT_MS = 10000;
+const SUBMIT_COOLDOWN_MS = 10_000;
+const DIRECT_SUBMIT_TIMEOUT_MS = 18_000;
+const RELAY_FETCH_TIMEOUT_MS = 7_500;
+const MIRROR_WAVE_TIMEOUT_MS = 7_500;
 
 function normalizeVersion(version?: string): string {
   const cleaned = (version ?? APP_VERSION).trim().replace(/^v/i, '');
   return /^\d+\.\d+\.\d+$/.test(cleaned) ? cleaned : APP_VERSION;
 }
 
-function getDirectFeedbackEndpoint(): string {
+function compareSemverDesc(a: string, b: string): number {
+  const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = b.split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((pb[i] ?? 0) !== (pa[i] ?? 0)) return (pb[i] ?? 0) - (pa[i] ?? 0);
+  }
+  return 0;
+}
+
+export function getDirectFeedbackEndpoint(): string {
   const envEndpoint = (
     (import.meta as unknown as { env?: Record<string, string | undefined> }).env
       ?.VITE_FEEDBACK_ENDPOINT ?? ''
   ).trim();
-  return envEndpoint;
+  return envEndpoint.replace(/\/+$/, '');
+}
+
+function buildEndpointQueryUrl(endpoint: string, params: Record<string, string>): string {
+  const sep = endpoint.includes('?') ? '&' : '?';
+  const qs = new URLSearchParams(params).toString();
+  return `${endpoint}${sep}${qs}`;
 }
 
 function createFeedbackId(): string {
@@ -183,6 +222,15 @@ export async function submitUserFeedback(
     throw new Error('反馈内容请控制在 1500 字以内');
   }
 
+  try {
+    const lastSubmit = parseInt(localStorage.getItem(LAST_SUBMIT_AT_KEY) || '0', 10);
+    if (Number.isFinite(lastSubmit) && Date.now() - lastSubmit < SUBMIT_COOLDOWN_MS) {
+      throw new Error('提交太快啦，请稍等几秒再试');
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('提交太快')) throw err;
+  }
+
   const category: FeedbackCategory =
     payload.category in FEEDBACK_CATEGORY_LABELS ? payload.category : 'other';
   const categoryLabel = FEEDBACK_CATEGORY_LABELS[category];
@@ -194,7 +242,7 @@ export async function submitUserFeedback(
 
   const endpoint = getDirectFeedbackEndpoint();
 
-  // Path 1: Direct real-time serverless relay (no PAT in client!)
+  // Path 1: China-direct zero-login serverless relay (NO GitHub token in client!)
   if (endpoint) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), DIRECT_SUBMIT_TIMEOUT_MS);
@@ -220,6 +268,7 @@ export async function submitUserFeedback(
       const data = (await response.json().catch(() => ({}))) as {
         ok?: boolean;
         docUrl?: string;
+        markdown?: string;
         error?: string;
       };
 
@@ -229,6 +278,12 @@ export async function submitUserFeedback(
 
       const finalDocUrl =
         typeof data.docUrl === 'string' && data.docUrl.trim() ? data.docUrl.trim() : defaultDocUrl;
+
+      try {
+        localStorage.setItem(LAST_SUBMIT_AT_KEY, String(Date.now()));
+      } catch {
+        // Ignore storage unavailability
+      }
 
       saveLocalFeedbackRecord({
         id: createFeedbackId(),
@@ -245,19 +300,20 @@ export async function submitUserFeedback(
         ok: true,
         mode: 'direct',
         docUrl: finalDocUrl,
-        message: '反馈已实时同步到 GitHub 公开反馈文档！',
+        markdown: typeof data.markdown === 'string' ? data.markdown : undefined,
+        message: `反馈已实时上传并归档至 v${version} 公开反馈文档！`,
       };
     } catch (err) {
       if (err instanceof Error) {
         if (err.name === 'AbortError') {
-          throw new Error('提交反馈超时，请检查网络后重试');
+          throw new Error('提交反馈超时，请检查网络连接后重试');
         }
         if (
           err.message.includes('Failed to fetch') ||
           err.message.includes('NetworkError') ||
           err.message.includes('Load failed')
         ) {
-          throw new Error('无法连接反馈服务器，请检查网络连接后重试');
+          throw new Error('无法连接反馈服务器，请检查当前网络后重试');
         }
         throw err;
       }
@@ -267,7 +323,7 @@ export async function submitUserFeedback(
     }
   }
 
-  // Path 2: Zero-server out-of-the-box GitHub Issue + Actions auto-archive fallback
+  // Path 2: Fallback prefilled GitHub Issue when relay endpoint is not configured
   const issueUrl = buildPrefilledIssueUrl({
     version,
     categoryLabel,
@@ -296,49 +352,252 @@ export async function submitUserFeedback(
   };
 }
 
-export async function fetchPublicFeedbackDoc(
-  version?: string
-): Promise<{ exists: boolean; markdown: string; docUrl: string }> {
-  const v = normalizeVersion(version);
-  const docUrl = getVersionFeedbackDocUrl(v);
-  const rawUrl = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/docs/feedback/v${v}.md`;
+interface MirrorCandidate {
+  url: string;
+  source: FeedbackDocSource;
+}
 
+function buildRepoFileMirrorWaves(repoRelativePath: string): MirrorCandidate[][] {
+  const cleanPath = repoRelativePath.replace(/^\/+/, '');
+  const rawGitHubUrl = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/${cleanPath}`;
+
+  // Wave 1: Verified China-direct near-realtime raw proxies (HTTP 200 + CORS: *)
+  const wave1: MirrorCandidate[] = [
+    { url: `https://gh-proxy.com/${rawGitHubUrl}`, source: 'mirror' },
+    { url: `https://ghfast.top/${rawGitHubUrl}`, source: 'mirror' },
+  ];
+
+  // Wave 2: Verified China-accessible jsDelivr multi-edge CDN nodes (HTTP 200 + CORS: *)
+  const wave2: MirrorCandidate[] = [
+    { url: `https://cdn.jsdelivr.net/gh/${GITHUB_REPO}@main/${cleanPath}`, source: 'mirror' },
+    { url: `https://fastly.jsdelivr.net/gh/${GITHUB_REPO}@main/${cleanPath}`, source: 'mirror' },
+    { url: `https://testingcf.jsdelivr.net/gh/${GITHUB_REPO}@main/${cleanPath}`, source: 'mirror' },
+    { url: `https://gcore.jsdelivr.net/gh/${GITHUB_REPO}@main/${cleanPath}`, source: 'mirror' },
+  ];
+
+  // Wave 3: Direct GitHub raw (VPN / overseas fallback)
+  const wave3: MirrorCandidate[] = [{ url: rawGitHubUrl, source: 'github' }];
+
+  return [wave1, wave2, wave3];
+}
+
+function looksLikeValidMarkdownDoc(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  // Guard against proxy/CDN returning an HTML error or block page with HTTP 200
+  if (/^<!doctype\s+html|^<html\b/i.test(trimmed)) return false;
+  return trimmed.includes('#') || trimmed.includes('食刻') || trimmed.includes('CalSnap');
+}
+
+type CandidateOutcome =
+  | { kind: 'ok'; markdown: string; source: FeedbackDocSource }
+  | { kind: 'not_found'; source: FeedbackDocSource }
+  | { kind: 'error'; reason: string };
+
+async function fetchSingleCandidate(
+  candidate: MirrorCandidate,
+  timeoutMs: number
+): Promise<CandidateOutcome> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), PUBLIC_DOC_FETCH_TIMEOUT_MS);
-
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(rawUrl, {
+    const response = await fetch(candidate.url, {
       method: 'GET',
       cache: 'no-store',
       signal: controller.signal,
     });
 
     if (response.status === 404) {
-      return { exists: false, markdown: '', docUrl };
+      return { kind: 'not_found', source: candidate.source };
     }
 
     if (!response.ok) {
-      throw new Error(`加载公开反馈失败（HTTP ${response.status}）`);
+      return { kind: 'error', reason: `HTTP ${response.status}` };
     }
 
-    const markdown = await response.text();
-    return { exists: true, markdown, docUrl };
-  } catch (err) {
-    if (err instanceof Error) {
-      if (err.name === 'AbortError') {
-        throw new Error('加载公开反馈超时，请检查网络连接后重试');
-      }
-      if (
-        err.message.includes('Failed to fetch') ||
-        err.message.includes('NetworkError') ||
-        err.message.includes('Load failed')
-      ) {
-        throw new Error('暂时无法访问 GitHub 公开文档，请检查网络或点击下方按钮在浏览器查看');
-      }
-      throw err;
+    const text = await response.text();
+    if (!looksLikeValidMarkdownDoc(text)) {
+      return { kind: 'error', reason: '非预期文档内容' };
     }
-    throw new Error('加载公开反馈失败，请稍后重试');
+
+    return { kind: 'ok', markdown: text, source: candidate.source };
+  } catch (err) {
+    return {
+      kind: 'error',
+      reason: err instanceof Error ? err.message : 'network error',
+    };
   } finally {
     clearTimeout(timer);
+  }
+}
+
+async function raceMirrorWave(
+  candidates: MirrorCandidate[],
+  timeoutMs: number
+): Promise<CandidateOutcome> {
+  if (candidates.length === 0) {
+    return { kind: 'error', reason: 'empty wave' };
+  }
+
+  return new Promise((resolve) => {
+    let pending = candidates.length;
+    let resolved = false;
+    let notFoundSource: FeedbackDocSource | null = null;
+    let lastError = '网络请求失败';
+
+    for (const candidate of candidates) {
+      void fetchSingleCandidate(candidate, timeoutMs).then((outcome) => {
+        if (resolved) return;
+
+        if (outcome.kind === 'ok') {
+          resolved = true;
+          resolve(outcome);
+          return;
+        }
+
+        if (outcome.kind === 'not_found') {
+          notFoundSource = outcome.source;
+        } else {
+          lastError = outcome.reason;
+        }
+
+        pending -= 1;
+        if (pending === 0 && !resolved) {
+          resolved = true;
+          if (notFoundSource) {
+            resolve({ kind: 'not_found', source: notFoundSource });
+          } else {
+            resolve({ kind: 'error', reason: lastError });
+          }
+        }
+      });
+    }
+  });
+}
+
+async function fetchDocFromRelay(
+  params: Record<string, string>,
+  fallbackDocUrl: string
+): Promise<PublicFeedbackDocResult | null> {
+  const endpoint = getDirectFeedbackEndpoint();
+  if (!endpoint) return null;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), RELAY_FETCH_TIMEOUT_MS);
+
+  try {
+    const response = await fetch(buildEndpointQueryUrl(endpoint, params), {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!response.ok) return null;
+
+    const data = (await response.json().catch(() => null)) as {
+      ok?: boolean;
+      exists?: boolean;
+      markdown?: string;
+      docUrl?: string;
+    } | null;
+
+    if (!data || !data.ok) return null;
+
+    return {
+      exists: Boolean(data.exists),
+      markdown: typeof data.markdown === 'string' ? data.markdown : '',
+      docUrl:
+        typeof data.docUrl === 'string' && data.docUrl.trim() ? data.docUrl.trim() : fallbackDocUrl,
+      source: 'relay',
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchRepoMarkdownWithChinaMirrors(
+  repoRelativePath: string,
+  docUrl: string,
+  relayParams?: Record<string, string>
+): Promise<PublicFeedbackDocResult> {
+  // 1. Prefer China-direct relay first (zero CDN cache delay, live straight from GitHub API)
+  if (relayParams) {
+    const relayResult = await fetchDocFromRelay(relayParams, docUrl);
+    if (relayResult) {
+      return relayResult;
+    }
+  }
+
+  // 2. Race China-direct mirror waves (gh-proxy/ghfast -> jsDelivr CDN -> raw.githubusercontent.com)
+  const waves = buildRepoFileMirrorWaves(repoRelativePath);
+  let sawNotFound: FeedbackDocSource | null = null;
+
+  for (const wave of waves) {
+    const outcome = await raceMirrorWave(wave, MIRROR_WAVE_TIMEOUT_MS);
+    if (outcome.kind === 'ok') {
+      return {
+        exists: true,
+        markdown: outcome.markdown,
+        docUrl,
+        source: outcome.source,
+      };
+    }
+    if (outcome.kind === 'not_found') {
+      sawNotFound = outcome.source;
+    }
+  }
+
+  if (sawNotFound) {
+    return {
+      exists: false,
+      markdown: '',
+      docUrl,
+      source: sawNotFound,
+    };
+  }
+
+  throw new Error('暂时无法同步公开反馈，请检查当前网络连接后重试');
+}
+
+export async function fetchPublicFeedbackDoc(
+  version?: string
+): Promise<PublicFeedbackDocResult> {
+  const v = normalizeVersion(version);
+  const docUrl = getVersionFeedbackDocUrl(v);
+  return fetchRepoMarkdownWithChinaMirrors(`docs/feedback/v${v}.md`, docUrl, { version: v });
+}
+
+export function parseFeedbackIndexVersions(markdown: string): FeedbackVersionSummary[] {
+  const map = new Map<string, number>();
+  const rowRegex = /^\|\s*`?v(\d+\.\d+\.\d+)`?\s*\|\s*(\d+)\s*\|/gm;
+  let match: RegExpExecArray | null;
+  while ((match = rowRegex.exec(markdown)) !== null) {
+    map.set(match[1], parseInt(match[2], 10) || 0);
+  }
+
+  const current = normalizeVersion(APP_VERSION);
+  if (!map.has(current)) {
+    map.set(current, 0);
+  }
+
+  return Array.from(map.entries())
+    .sort((a, b) => compareSemverDesc(a[0], b[0]))
+    .map(([version, count]) => ({ version, count }));
+}
+
+export async function fetchPublicFeedbackVersions(): Promise<FeedbackVersionSummary[]> {
+  const fallback: FeedbackVersionSummary[] = [{ version: normalizeVersion(APP_VERSION), count: 0 }];
+  try {
+    const res = await fetchRepoMarkdownWithChinaMirrors(
+      'docs/feedback/README.md',
+      getFeedbackRepoDocsUrl(),
+      { index: '1' }
+    );
+    if (!res.exists || !res.markdown) return fallback;
+    const parsed = parseFeedbackIndexVersions(res.markdown);
+    return parsed.length > 0 ? parsed : fallback;
+  } catch {
+    return fallback;
   }
 }

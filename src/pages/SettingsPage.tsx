@@ -216,7 +216,7 @@ const SettingsPage: React.FC = () => {
             用户反馈
           </h2>
           <span className="text-[11px] font-medium text-[var(--text-tertiary)]">
-            公开透明 · 按版本归档
+            国内直连 · 按版本分组
           </span>
         </div>
 
@@ -236,7 +236,7 @@ const SettingsPage: React.FC = () => {
                 问题反馈与建议
               </p>
               <p className="text-[12px] text-[var(--text-secondary)] mt-0.5 truncate">
-                按版本同步至 GitHub 公开反馈文档
+                国内免梯子直连 · 应用内提交与查看公开反馈
               </p>
             </div>
           </div>

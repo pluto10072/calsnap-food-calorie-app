@@ -1,8 +1,12 @@
 /**
- * Lightweight Web Standard / Vercel Edge serverless feedback relay.
+ * Lightweight Web Standard / Vercel Edge / Cloudflare serverless feedback relay.
  * Holds `GITHUB_FEEDBACK_TOKEN` strictly server-side (NEVER exposed to clients)
- * and appends sanitized user feedback directly to `docs/feedback/v{version}.md`
- * with `[skip ci]` so archiving never triggers mobile build pipelines.
+ * and supports:
+ *   - GET ?ping=1                -> health check
+ *   - GET ?version=1.4.2         -> live read docs/feedback/v1.4.2.md (zero CDN delay)
+ *   - GET ?index=1               -> live read docs/feedback/README.md
+ *   - GET ?action=latest-release -> proxy GitHub latest release for China-direct updates
+ *   - POST JSON                  -> append sanitized user feedback to docs/feedback/v{version}.md
  */
 
 export const config = {
@@ -11,6 +15,8 @@ export const config = {
 
 const DEFAULT_REPO = 'pluto10072/calsnap-food-calorie-app';
 const VERSION_REGEX = /^\d+\.\d+\.\d+$/;
+const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+const RATE_LIMIT_MAX_REQUESTS = 6;
 
 const CATEGORY_LABELS: Record<string, string> = {
   recognition: '识别不准',
@@ -22,9 +28,25 @@ const CATEGORY_LABELS: Record<string, string> = {
 
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
+  'Cache-Control': 'no-store',
 };
+
+const ipSubmitBuckets = new Map<string, number[]>();
+
+function checkRateLimit(ip: string): boolean {
+  const key = (ip || 'unknown').trim() || 'unknown';
+  const now = Date.now();
+  const recent = (ipSubmitBuckets.get(key) ?? []).filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
+  if (recent.length >= RATE_LIMIT_MAX_REQUESTS) {
+    ipSubmitBuckets.set(key, recent);
+    return false;
+  }
+  recent.push(now);
+  ipSubmitBuckets.set(key, recent);
+  return true;
+}
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -73,6 +95,7 @@ function sanitizeInline(text: string, maxLen: number): string {
 function sanitizeMarkdownBody(text: string): string {
   return text
     .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
     .replace(/[<>]/g, (ch) => (ch === '<' ? '&lt;' : '&gt;'))
     .replace(/```/g, "'''")
     .split('\n')
@@ -101,6 +124,16 @@ function compareSemverDesc(a: string, b: string): number {
   return 0;
 }
 
+function githubHeaders(token: string, extra: Record<string, string> = {}): Record<string, string> {
+  const headers: Record<string, string> = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'CalSnap-Feedback-Relay',
+    ...extra,
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
+}
+
 interface GitHubContentResult {
   exists: boolean;
   sha?: string;
@@ -114,11 +147,7 @@ async function getRepoFile(
 ): Promise<GitHubContentResult> {
   const res = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
     method: 'GET',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/vnd.github+json',
-      'User-Agent': 'CalSnap-Feedback-Relay',
-    },
+    headers: githubHeaders(token),
   });
 
   if (res.status === 404) {
@@ -155,14 +184,15 @@ async function putRepoFile(
 
   const res = await fetch(`https://api.github.com/repos/${repo}/contents/${path}`, {
     method: 'PUT',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: 'application/vnd.github+json',
-      'Content-Type': 'application/json',
-      'User-Agent': 'CalSnap-Feedback-Relay',
-    },
+    headers: githubHeaders(token, { 'Content-Type': 'application/json' }),
     body: JSON.stringify(body),
   });
+
+  if (res.status === 409) {
+    const conflictErr = new Error('CONFLICT_409') as Error & { code?: number };
+    conflictErr.code = 409;
+    throw conflictErr;
+  }
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
@@ -189,8 +219,7 @@ function countFeedbackEntries(markdown: string): number {
 function buildUpdatedReadme(existingReadme: string, version: string, entryCount: number): string {
   const versionMap = new Map<string, number>();
 
-  // Parse existing table rows like `| v1.4.1 | 3 | [查看反馈](./v1.4.1.md) |`
-  const rowRegex = /^\|\s*v(\d+\.\d+\.\d+)\s*\|\s*(\d+)\s*\|/gm;
+  const rowRegex = /^\|\s*`?v(\d+\.\d+\.\d+)`?\s*\|\s*(\d+)\s*\|/gm;
   let match: RegExpExecArray | null;
   while ((match = rowRegex.exec(existingReadme)) !== null) {
     versionMap.set(match[1], parseInt(match[2], 10) || 0);
@@ -205,7 +234,7 @@ function buildUpdatedReadme(existingReadme: string, version: string, entryCount:
   return [
     '# 食刻 · CalSnap 公开用户反馈目录',
     '',
-    '所有来自应用内「我的 → 用户反馈」及 GitHub Issues 的用户建议与问题报告，均按版本号公开归档在此目录中，方便追踪每个版本的改进进度。',
+    '所有来自应用内 **「我的 → 用户反馈」** 及 GitHub Issues（标签 `user-feedback`）的建议、食库补充请求与问题报告，均按版本号公开归档在此目录中，方便追踪每个版本的持续优化。',
     '',
     '| 版本 | 反馈数 | 公开反馈文档 |',
     '| :--- | :---: | :--- |',
@@ -218,10 +247,95 @@ export async function OPTIONS(): Promise<Response> {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
 
+export async function GET(request: Request): Promise<Response> {
+  const token = getEnv('GITHUB_FEEDBACK_TOKEN');
+  const repo = getEnv('GITHUB_REPO') || DEFAULT_REPO;
+  const url = new URL(request.url);
+  const ping = url.searchParams.get('ping');
+  const action = url.searchParams.get('action');
+  const indexFlag = url.searchParams.get('index');
+  const versionParam = (url.searchParams.get('version') ?? '').trim().replace(/^v/i, '');
+
+  if (ping === '1' || ping === 'true') {
+    return jsonResponse({
+      ok: true,
+      service: 'calsnap-feedback-relay-edge',
+      repo,
+      tokenConfigured: Boolean(token),
+    });
+  }
+
+  if (action === 'latest-release') {
+    try {
+      const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
+        method: 'GET',
+        headers: githubHeaders(token),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return jsonResponse(
+          { ok: false, error: `获取最新版本失败（HTTP ${res.status}）` },
+          res.status
+        );
+      }
+      return jsonResponse(data, 200);
+    } catch (err) {
+      return jsonResponse(
+        { ok: false, error: err instanceof Error ? err.message : '无法连接 GitHub Releases' },
+        502
+      );
+    }
+  }
+
+  if (indexFlag === '1' || indexFlag === 'true') {
+    const docUrl = `https://github.com/${repo}/blob/main/docs/feedback/README.md`;
+    try {
+      const file = await getRepoFile(repo, 'docs/feedback/README.md', token);
+      return jsonResponse({ ok: true, exists: file.exists, markdown: file.content, docUrl }, 200);
+    } catch (err) {
+      return jsonResponse(
+        { ok: false, error: err instanceof Error ? err.message : '读取公开反馈目录失败' },
+        502
+      );
+    }
+  }
+
+  if (!VERSION_REGEX.test(versionParam)) {
+    return jsonResponse({
+      ok: true,
+      service: 'calsnap-feedback-relay-edge',
+      usage: 'GET ?ping=1 | ?version=1.4.2 | ?index=1 | ?action=latest-release, or POST JSON',
+    });
+  }
+
+  const versionDocPath = `docs/feedback/v${versionParam}.md`;
+  const docUrl = `https://github.com/${repo}/blob/main/${versionDocPath}`;
+  try {
+    const file = await getRepoFile(repo, versionDocPath, token);
+    return jsonResponse(
+      { ok: true, exists: file.exists, version: versionParam, markdown: file.content, docUrl },
+      200
+    );
+  } catch (err) {
+    return jsonResponse(
+      { ok: false, error: err instanceof Error ? err.message : '读取公开反馈失败' },
+      502
+    );
+  }
+}
+
 export async function POST(request: Request): Promise<Response> {
   const token = getEnv('GITHUB_FEEDBACK_TOKEN');
   if (!token) {
     return jsonResponse({ ok: false, error: '反馈服务未配置 GITHUB_FEEDBACK_TOKEN' }, 503);
+  }
+
+  const sourceIp =
+    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
+    request.headers.get('x-real-ip') ||
+    'unknown';
+  if (!checkRateLimit(sourceIp)) {
+    return jsonResponse({ ok: false, error: '提交过于频繁，请几分钟后再试' }, 429);
   }
 
   const repo = getEnv('GITHUB_REPO') || DEFAULT_REPO;
@@ -233,7 +347,8 @@ export async function POST(request: Request): Promise<Response> {
     return jsonResponse({ ok: false, error: '请求体必须为合法 JSON' }, 400);
   }
 
-  const rawVersion = typeof payload.version === 'string' ? payload.version.trim().replace(/^v/i, '') : '';
+  const rawVersion =
+    typeof payload.version === 'string' ? payload.version.trim().replace(/^v/i, '') : '';
   if (!VERSION_REGEX.test(rawVersion)) {
     return jsonResponse({ ok: false, error: '版本号格式无效（需为 X.Y.Z）' }, 400);
   }
@@ -249,8 +364,7 @@ export async function POST(request: Request): Promise<Response> {
     return jsonResponse({ ok: false, error: '反馈内容长度需在 4 到 1500 字之间' }, 400);
   }
 
-  const contact =
-    typeof payload.contact === 'string' ? sanitizeInline(payload.contact, 100) : '';
+  const contact = typeof payload.contact === 'string' ? sanitizeInline(payload.contact, 100) : '';
   const platform =
     typeof payload.platform === 'string' ? sanitizeInline(payload.platform, 60) : '未知平台';
   const safeContent = sanitizeMarkdownBody(rawContent);
@@ -259,40 +373,47 @@ export async function POST(request: Request): Promise<Response> {
   const versionDocPath = `docs/feedback/v${rawVersion}.md`;
   const docUrl = `https://github.com/${repo}/blob/main/${versionDocPath}`;
 
+  const entryBlock = [
+    `### [${categoryLabel}] ${timestamp}`,
+    '',
+    `- **平台**：${platform || '未知平台'}`,
+    `- **提交人**：${contact || '匿名用户'}`,
+    '- **来源**：应用内直连反馈',
+    '',
+    safeContent,
+    '',
+    '---',
+    '',
+  ].join('\n');
+
+  let finalDocContent = '';
   try {
-    const existingDoc = await getRepoFile(repo, versionDocPath, token);
-    const baseContent = existingDoc.exists
-      ? existingDoc.content.trimEnd() + '\n\n'
-      : buildVersionDocHeader(rawVersion);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const existingDoc = await getRepoFile(repo, versionDocPath, token);
+      const baseContent = existingDoc.exists
+        ? existingDoc.content.trimEnd() + '\n\n'
+        : buildVersionDocHeader(rawVersion);
+      finalDocContent = baseContent + entryBlock;
+      try {
+        await putRepoFile(
+          repo,
+          versionDocPath,
+          finalDocContent,
+          `docs(feedback): add v${rawVersion} user feedback [skip ci]`,
+          token,
+          existingDoc.sha
+        );
+        break;
+      } catch (err) {
+        if ((err as { code?: number })?.code === 409 && attempt < 2) continue;
+        throw err;
+      }
+    }
 
-    const entryBlock = [
-      `### [${categoryLabel}] ${timestamp}`,
-      '',
-      `- **平台**：${platform || '未知平台'}`,
-      `- **提交人**：${contact || '匿名用户'}`,
-      '- **来源**：应用内直连反馈',
-      '',
-      safeContent,
-      '',
-      '---',
-      '',
-    ].join('\n');
-
-    const nextDocContent = baseContent + entryBlock;
-    await putRepoFile(
-      repo,
-      versionDocPath,
-      nextDocContent,
-      `docs(feedback): add v${rawVersion} user feedback [skip ci]`,
-      token,
-      existingDoc.sha
-    );
-
-    // Best-effort index update in docs/feedback/README.md
     try {
       const readmePath = 'docs/feedback/README.md';
       const existingReadme = await getRepoFile(repo, readmePath, token);
-      const entryCount = countFeedbackEntries(nextDocContent);
+      const entryCount = countFeedbackEntries(finalDocContent);
       const nextReadme = buildUpdatedReadme(existingReadme.content, rawVersion, entryCount);
       if (nextReadme !== existingReadme.content) {
         await putRepoFile(
@@ -308,7 +429,7 @@ export async function POST(request: Request): Promise<Response> {
       // Do not fail user feedback if README index update hits a transient race
     }
 
-    return jsonResponse({ ok: true, docUrl }, 200);
+    return jsonResponse({ ok: true, version: rawVersion, docUrl, markdown: finalDocContent }, 200);
   } catch (err) {
     const message = err instanceof Error ? err.message : '写入反馈文档失败';
     return jsonResponse({ ok: false, error: message }, 502);
@@ -316,11 +437,8 @@ export async function POST(request: Request): Promise<Response> {
 }
 
 export default async function handler(request: Request): Promise<Response> {
-  if (request.method === 'OPTIONS') {
-    return OPTIONS();
-  }
-  if (request.method === 'POST') {
-    return POST(request);
-  }
+  if (request.method === 'OPTIONS') return OPTIONS();
+  if (request.method === 'GET') return GET(request);
+  if (request.method === 'POST') return POST(request);
   return jsonResponse({ ok: false, error: 'Method Not Allowed' }, 405);
 }
